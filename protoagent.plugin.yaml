@@ -94,6 +94,9 @@ emits:
   - { topic: inventory.imported, summary: "a CSV was imported ({kind, created, updated})" }
   - { topic: inventory.bin.changed, summary: "bins were created, relabelled or deleted ({ids, action})" }
   - { topic: inventory.scan.changed, summary: "a scan was started, photographed, identified, confirmed, priced, binned or discarded ({id, state, action})" }
+  - { topic: inventory.sale.voided, summary: "a recorded sale was voided and its stock returned ({sale_id, item_id, reason})" }
+  - { topic: inventory.sale.reassigned, summary: "a recorded sale was moved to another item ({sale_id, item_id, previous_item_id})" }
+  - { topic: inventory.sale.updated, summary: "a recorded sale's fees, shipping, notes or date changed ({sale_id, item_id, net, fields})" }
   - { topic: inventory.sale.packed, summary: "a sold item was picked and packed ({sale_id, item_id})" }
   - { topic: inventory.draft.changed, summary: "a listing draft was requested, written, copied, failed or marked live ({item_id, state, action})" }
   - { topic: inventory.paste.changed, summary: "a pasted sale was created, read, failed, recorded or discarded ({id, state, action})" }

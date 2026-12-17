@@ -253,6 +253,61 @@ def build_tools(store: InventoryStore, cfg: dict, *, emit=lambda topic, data: No
             return _err(exc)
 
     @tool
+    def inventory_sale(
+        action: str,
+        sale_id: int,
+        reason: str = "",
+        item_id: str = "",
+        force: bool = False,
+        notes: str | None = None,
+        fees: float | None = None,
+        shipping_charged: float | None = None,
+        shipping_cost: float | None = None,
+        sold_on: str | None = None,
+    ) -> str:
+        """Correct a sale already recorded with inventory_mark_sold, in one call; every change is audited. action="reassign" (sale_id, item_id): a sale recorded on the WRONG item — move it to the right one (the wrong item gets its stock back, the right one is decremented or marked sold); don't record a second sale and don't reset the item with inventory_upsert_item. A target already sold/kept/withdrawn is refused unless force=True. action="void" (sale_id, reason required): a sale that never happened or was recorded twice — removes it from realized totals and the pick list and gives the item its stock back. action="update" (sale_id plus any of fees, shipping_charged, shipping_cost, notes, sold_on YYYY-MM-DD): fill in the real fees and postage once an order settles, or fix the note or date; only the fields you pass change and net is recomputed. Price and quantity can't be edited: void and record the sale again. Dollars. Find sale ids with inventory_get (its sales) or inventory_packing list."""
+        try:
+            if action == "void":
+                sale = store.void_sale(sale_id, reason=reason, actor=ACTOR)
+                emit("sale.voided", {"sale_id": sale["id"], "item_id": sale["item_id"], "reason": sale["reason"]})
+                return json.dumps({"ok": True, "sale": sale})
+            if action == "reassign":
+                sale = store.reassign_sale(sale_id, item_id, actor=ACTOR, force=force)
+                emit(
+                    "sale.reassigned",
+                    {"sale_id": sale["id"], "item_id": sale["item_id"], "previous_item_id": sale["previous_item_id"]},
+                )
+                return json.dumps({"ok": True, "sale": sale})
+            if action == "update":
+                fields = {
+                    k: v
+                    for k, v in (
+                        ("notes", notes),
+                        ("fees", fees),
+                        ("shipping_charged", shipping_charged),
+                        ("shipping_cost", shipping_cost),
+                        ("sold_on", sold_on),
+                    )
+                    if v is not None
+                }
+                if not fields:
+                    return json.dumps(
+                        {
+                            "ok": False,
+                            "error": "nothing to update: pass fees, shipping_charged, shipping_cost, notes or sold_on",
+                        }
+                    )
+                sale = store.update_sale(sale_id, actor=ACTOR, **fields)
+                emit(
+                    "sale.updated",
+                    {"sale_id": sale["id"], "item_id": sale["item_id"], "net": sale["net"], "fields": sorted(fields)},
+                )
+                return json.dumps({"ok": True, "sale": sale})
+            return json.dumps({"ok": False, "error": "action must be 'void', 'reassign' or 'update'"})
+        except InventoryError as exc:
+            return _err(exc)
+
+    @tool
     def inventory_listing(
         action: str,
         item_id: str = "",
@@ -598,6 +653,7 @@ def build_tools(store: InventoryStore, cfg: dict, *, emit=lambda topic, data: No
         inventory_delete_item,
         inventory_set_price,
         inventory_mark_sold,
+        inventory_sale,
         inventory_listing,
         inventory_bins,
         inventory_move_to_bin,
