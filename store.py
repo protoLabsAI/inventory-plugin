@@ -1361,7 +1361,6 @@ class InventoryStore:
                     f"item {item_id!r} is already {row['status']}{was}; pass force=True to record another sale"
                 )
             remaining = max(0, int(row["quantity"] or 1) - qty)
-            needs_end: list[int] = []
             cur = con.execute(
                 "INSERT INTO sales(item_id, channel, sold_on, price_cents, shipping_charged_cents, fees_cents, "
                 "shipping_cost_cents, net_cents, quantity, notes, packed_on) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
@@ -1379,25 +1378,7 @@ class InventoryStore:
                     (sold_on or today_iso()) if packed else "",
                 ),
             )
-            ts = now_iso()
-            if remaining > 0:
-                con.execute("UPDATE items SET quantity=?, updated_at=? WHERE id=?", (remaining, ts, item_id))
-            else:
-                con.execute("UPDATE items SET status='sold', updated_at=? WHERE id=?", (ts, item_id))
-                # A live listing on the channel it sold on closes as sold. One on ANY OTHER channel is
-                # still up on that marketplace: flag it so Next asks the operator to end it there,
-                # rather than marking it closed when nothing has taken it down (the double-sell guard).
-                for lst in con.execute(
-                    "SELECT id, channel FROM listings WHERE item_id=? AND state='active'", (item_id,)
-                ).fetchall():
-                    if same_channel(lst["channel"], channel):
-                        con.execute(
-                            "UPDATE listings SET state='sold', ended_on=? WHERE id=?",
-                            (sold_on or today_iso(), lst["id"]),
-                        )
-                    else:
-                        con.execute("UPDATE listings SET state='needs_end' WHERE id=?", (lst["id"],))
-                        needs_end.append(lst["id"])
+            needs_end = self._take_stock(con, item_id, remaining, channel, sold_on)
             self._audit(
                 con,
                 "sale",
@@ -1422,6 +1403,202 @@ class InventoryStore:
         sale["needs_end"] = needs_end
         sale["item_status"] = "sold" if remaining == 0 else row["status"]
         return sale
+
+    @staticmethod
+    def _take_stock(con, item_id: str, remaining: int, channel: str, sold_on: str) -> list[int]:
+        """mark_sold's stock change: ``remaining`` units left → the quantity drops; none left →
+        the item is ``sold`` and its live listings close. Returns the listing ids flagged
+        ``needs_end``."""
+        needs_end: list[int] = []
+        ts = now_iso()
+        if remaining > 0:
+            con.execute("UPDATE items SET quantity=?, updated_at=? WHERE id=?", (remaining, ts, item_id))
+        else:
+            con.execute("UPDATE items SET status='sold', updated_at=? WHERE id=?", (ts, item_id))
+            # A live listing on the channel it sold on closes as sold. One on ANY OTHER channel is
+            # still up on that marketplace: flag it so Next asks the operator to end it there,
+            # rather than marking it closed when nothing has taken it down (the double-sell guard).
+            for lst in con.execute(
+                "SELECT id, channel FROM listings WHERE item_id=? AND state='active'", (item_id,)
+            ).fetchall():
+                if same_channel(lst["channel"], channel):
+                    con.execute(
+                        "UPDATE listings SET state='sold', ended_on=? WHERE id=?",
+                        (sold_on or today_iso(), lst["id"]),
+                    )
+                else:
+                    con.execute("UPDATE listings SET state='needs_end' WHERE id=?", (lst["id"],))
+                    needs_end.append(lst["id"])
+        return needs_end
+
+    @classmethod
+    def _restore_stock(cls, con, sale: sqlite3.Row, actor: str, reason: str) -> dict | None:
+        """Undo a sale's stock change on its item: a ``sold`` item goes back on sale (``listed``
+        while it still has an active listing, else ``available``) holding the sale's quantity;
+        any other item gets the sale's quantity added back. Audited as an item update."""
+        item_id, qty = sale["item_id"], int(sale["quantity"] or 1)
+        row = con.execute("SELECT status, quantity FROM items WHERE id=?", (item_id,)).fetchone()
+        if row is None:
+            return None
+        old_status, old_qty = row["status"], row["quantity"]
+        if old_status == "sold":
+            live = con.execute(
+                "SELECT COUNT(*) FROM listings WHERE item_id=? AND state='active'", (item_id,)
+            ).fetchone()[0]
+            new_status, new_qty = ("listed" if live else "available"), qty
+        else:
+            new_status, new_qty = old_status, int(old_qty if old_qty is not None else 1) + qty
+        con.execute(
+            "UPDATE items SET status=?, quantity=?, updated_at=? WHERE id=?", (new_status, new_qty, now_iso(), item_id)
+        )
+        changes: dict = {"quantity": [old_qty, new_qty], "reason": reason}
+        if new_status != old_status:
+            changes["status"] = [old_status, new_status]
+        cls._audit(con, "item", item_id, "update", actor, changes)
+        return {"item_id": item_id, "status": new_status, "quantity": new_qty}
+
+    @staticmethod
+    def _sale_row(con, sale_id) -> sqlite3.Row:
+        try:
+            sid = int(sale_id)
+        except (TypeError, ValueError) as exc:
+            raise InventoryError(f"no sale {sale_id!r}") from exc
+        row = con.execute("SELECT * FROM sales WHERE id=?", (sid,)).fetchone()
+        if row is None:
+            raise InventoryError(f"no sale {sale_id}")
+        return row
+
+    def void_sale(self, sale_id, *, reason: str, actor: str = "") -> dict:
+        """Remove a sale recorded by mistake, in one transaction: the row is deleted (so it no
+        longer counts in the lot's realized money, the pick list or the sale history), its
+        item gets the stock back, and the audit keeps the reason and a full snapshot of the
+        row. Returns that snapshot."""
+        reason = str(reason or "").strip()
+        if not reason:
+            raise InventoryError("say why the sale is being voided (reason)")
+        with self._tx() as con:
+            sale = self._sale_row(con, sale_id)
+            snapshot = dict(sale)
+            con.execute("DELETE FROM sales WHERE id=?", (sale["id"],))
+            self._audit(con, "sale", sale["id"], "void", actor, {"reason": reason, "snapshot": snapshot})
+            item = self._restore_stock(con, sale, actor, f"sale #{sale['id']} voided: {reason}")
+        out = _sale_row_to_dict(sale)
+        out["voided"] = True
+        out["reason"] = reason
+        out["item"] = item
+        return out
+
+    def reassign_sale(self, sale_id, item_id: str, *, actor: str = "", force: bool = False) -> dict:
+        """Move a sale recorded on the wrong item to the right one, in one transaction: the
+        source item gets its stock back, the target takes mark_sold's stock change (decrement,
+        or ``sold`` on its last unit), and the sale points at the target. A target that is
+        already sold/kept/withdrawn is refused unless ``force`` — the same guard as mark_sold."""
+        item_id = str(item_id or "").strip()
+        if not item_id:
+            raise InventoryError("reassign to which item? (item_id)")
+        with self._tx() as con:
+            sale = self._sale_row(con, sale_id)
+            old_item = sale["item_id"]
+            if old_item == item_id:
+                raise InventoryError(f"sale {sale['id']} is already on item {item_id!r}")
+            target = con.execute("SELECT status, quantity FROM items WHERE id=?", (item_id,)).fetchone()
+            if target is None:
+                raise InventoryError(f"no item {item_id!r}")
+            if target["status"] in CLOSED and not force:
+                raise InventoryError(
+                    f"item {item_id!r} is already {target['status']}; pass force=True to move the sale onto it"
+                )
+            source = self._restore_stock(con, sale, actor, f"sale #{sale['id']} moved to {item_id}")
+            qty = int(sale["quantity"] or 1)
+            remaining = max(0, int(target["quantity"] or 1) - qty)
+            needs_end = self._take_stock(con, item_id, remaining, sale["channel"], sale["sold_on"])
+            con.execute("UPDATE sales SET item_id=? WHERE id=?", (item_id, sale["id"]))
+            self._audit(
+                con,
+                "sale",
+                sale["id"],
+                "reassign",
+                actor,
+                {"item_id": [old_item, item_id], **({"needs_end": needs_end} if needs_end else {})},
+            )
+            target_changes: dict = {"reason": f"sale #{sale['id']} moved from {old_item}"}
+            if remaining > 0:
+                target_changes["quantity"] = [target["quantity"], remaining]
+            else:
+                target_changes["status"] = [target["status"], "sold"]
+            self._audit(con, "item", item_id, "update", actor, target_changes)
+            for lid in needs_end:
+                self._audit(con, "listing", lid, "needs_end", actor, {"sold_on": sale["channel"]})
+            out = _sale_row_to_dict(con.execute("SELECT * FROM sales WHERE id=?", (sale["id"],)).fetchone())
+        out["previous_item_id"] = old_item
+        out["source_item"] = source
+        out["remaining_quantity"] = remaining
+        out["needs_end"] = needs_end
+        out["item_status"] = "sold" if remaining == 0 else target["status"]
+        return out
+
+    def update_sale(
+        self,
+        sale_id,
+        *,
+        notes=_UNSET,
+        fees=_UNSET,
+        shipping_charged=_UNSET,
+        shipping_cost=_UNSET,
+        sold_on=_UNSET,
+        actor: str = "",
+    ) -> dict:
+        """Correct a recorded sale's fees, shipping, notes or date once the order settles. Only
+        the fields passed change; ``net`` is recomputed; each change is audited as [old, new].
+        Price and quantity are not editable here — void and record the sale again."""
+        new: dict = {}
+        for name, value in (("fees", fees), ("shipping_charged", shipping_charged), ("shipping_cost", shipping_cost)):
+            if value is _UNSET:
+                continue
+            cents = money_field(name, value)
+            if cents is _UNSET:
+                continue
+            cents = 0 if cents is None else cents
+            if cents < 0:
+                raise InventoryError(f"{name.replace('_', ' ')} can't be negative")
+            new[f"{name}_cents"] = cents
+        if notes is not _UNSET:
+            new["notes"] = "" if notes is None else str(notes)
+        if sold_on is not _UNSET:
+            day = str(sold_on or "").strip()
+            if not _ISO_DATE_RE.match(day):
+                raise InventoryError(f"sold_on must be YYYY-MM-DD, got {sold_on!r}")
+            try:
+                datetime.strptime(day, "%Y-%m-%d")
+            except ValueError as exc:
+                raise InventoryError(f"{day!r} isn't a real date") from exc
+            new["sold_on"] = day
+        with self._tx() as con:
+            sale = self._sale_row(con, sale_id)
+            changed = {k: v for k, v in new.items() if sale[k] != v}
+            if changed:
+                money = {
+                    k: changed.get(k, sale[k]) for k in ("shipping_charged_cents", "fees_cents", "shipping_cost_cents")
+                }
+                net_c = (
+                    sale["price_cents"]
+                    + money["shipping_charged_cents"]
+                    - money["fees_cents"]
+                    - money["shipping_cost_cents"]
+                )
+                if net_c != sale["net_cents"]:
+                    changed["net_cents"] = net_c
+                cols = ", ".join(f"{k}=?" for k in changed)
+                con.execute(f"UPDATE sales SET {cols} WHERE id=?", (*changed.values(), sale["id"]))
+                audit = {}
+                for k, v in changed.items():
+                    if k.endswith("_cents"):
+                        audit[k[: -len("_cents")]] = [dollars(sale[k]), dollars(v)]
+                    else:
+                        audit[k] = [sale[k], v]
+                self._audit(con, "sale", sale["id"], "update", actor, audit)
+            out = con.execute("SELECT * FROM sales WHERE id=?", (sale["id"],)).fetchone()
+        return _sale_row_to_dict(out)
 
     def listings_to_end(self) -> list[dict]:
         """Listings still up on a marketplace for an item that sold elsewhere (``needs_end``),
