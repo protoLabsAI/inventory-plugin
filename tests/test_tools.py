@@ -25,7 +25,7 @@ def test_register_contributes_tools_router_skills(registry):
         "inventory_sale_propose",
         "inventory_sale_fail",
     } <= names
-    assert len(names) == 27  # 0.14.0: inventory_scan_sealed_price
+    assert len(names) == 28  # inventory_sale (void, reassign, update a recorded sale)
     assert {prefix for _, prefix in registry.routers} == {"/api/plugins/inventory", "/plugins/inventory"}
     assert "skills" in registry.skill_dirs
     for t in registry.tools:
@@ -108,3 +108,96 @@ def test_csv_round_trip_through_the_workspace(registry, tmp_path):
 def test_stale_tool(registry):
     t = _tools(registry)
     assert json.loads(t["inventory_stale"].invoke({}))["ok"] is True
+
+
+def _sold_item(t, name="Team", lot="L1"):
+    """A priced item in lot `lot`, sold once on eBay; returns (item_id, sale)."""
+    json.loads(t["inventory_upsert_lot"].invoke({"id": lot, "name": "Box", "acquisition_cost": 100}))
+    iid = json.loads(t["inventory_upsert_item"].invoke({"name": name, "lot_id": lot}))["item"]["id"]
+    sale = json.loads(
+        t["inventory_mark_sold"].invoke(
+            {"item_id": iid, "price": 40, "channel": "eBay", "fees": 5, "shipping_charged": 6, "shipping_cost": 5}
+        )
+    )["sale"]
+    return iid, sale
+
+
+def test_inventory_sale_void_drops_it_from_realized_and_the_pick_list(registry):
+    t = _tools(registry)
+    iid, sale = _sold_item(t)
+    assert json.loads(t["inventory_summary"].invoke({}))["lots"][0]["realized"]["net"] == 36.0
+    assert [s["id"] for s in json.loads(t["inventory_packing"].invoke({}))["sales"]] == [sale["id"]]
+    out = json.loads(t["inventory_sale"].invoke({"action": "void", "sale_id": sale["id"], "reason": "wrong item"}))
+    assert out["ok"] is True and out["sale"]["id"] == sale["id"] and out["sale"]["voided"] is True
+    summary = json.loads(t["inventory_summary"].invoke({}))
+    assert summary["lots"][0]["realized"]["net"] == 0 and summary["totals"]["realized_net"] == 0
+    assert json.loads(t["inventory_packing"].invoke({}))["count"] == 0
+    assert json.loads(t["inventory_get"].invoke({"item_id": iid}))["item"]["status"] != "sold"
+    assert ("sale.voided", {"sale_id": sale["id"], "item_id": iid, "reason": "wrong item"}) in registry.events
+
+
+def test_inventory_sale_refusals_are_json(registry):
+    t = _tools(registry)
+    _, sale = _sold_item(t)
+    no_reason = json.loads(t["inventory_sale"].invoke({"action": "void", "sale_id": sale["id"]}))
+    assert no_reason["ok"] is False and "reason" in no_reason["error"]
+    unknown = json.loads(t["inventory_sale"].invoke({"action": "void", "sale_id": 9999, "reason": "x"}))
+    assert unknown["ok"] is False and "no sale" in unknown["error"]
+    bad_action = json.loads(t["inventory_sale"].invoke({"action": "zap", "sale_id": sale["id"]}))
+    assert bad_action["ok"] is False and "action" in bad_action["error"]
+    nothing = json.loads(t["inventory_sale"].invoke({"action": "update", "sale_id": sale["id"]}))
+    assert nothing["ok"] is False and "nothing to update" in nothing["error"]
+    # the refused void left the sale in place
+    assert json.loads(t["inventory_packing"].invoke({}))["count"] == 1
+    assert not any(topic.startswith("sale.voided") for topic, _ in registry.events)
+
+
+def test_inventory_sale_reassign_moves_the_sale(registry):
+    t = _tools(registry)
+    wrong, sale = _sold_item(t, name="Wrong")
+    right = json.loads(t["inventory_upsert_item"].invoke({"name": "Right", "lot_id": "L1"}))["item"]["id"]
+    out = json.loads(t["inventory_sale"].invoke({"action": "reassign", "sale_id": sale["id"], "item_id": right}))
+    assert out["ok"] is True and out["sale"]["item_id"] == right and out["sale"]["previous_item_id"] == wrong
+    assert json.loads(t["inventory_get"].invoke({"item_id": right}))["item"]["status"] == "sold"
+    assert json.loads(t["inventory_get"].invoke({"item_id": wrong}))["item"]["status"] != "sold"
+    assert (
+        "sale.reassigned",
+        {"sale_id": sale["id"], "item_id": right, "previous_item_id": wrong},
+    ) in registry.events
+
+
+def test_inventory_sale_update_changes_only_the_fields_passed(registry):
+    t = _tools(registry)
+    iid, sale = _sold_item(t)
+    t["inventory_sale"].invoke(
+        {"action": "update", "sale_id": sale["id"], "notes": "order 123"}
+    )  # notes set, so "unchanged" is checked against a non-default value
+    before = json.loads(t["inventory_get"].invoke({"item_id": iid}))["item"]["sales"][0]
+    out = json.loads(t["inventory_sale"].invoke({"action": "update", "sale_id": sale["id"], "fees": 7.10}))
+    assert out["ok"] is True
+    after = out["sale"]
+    assert after["fees"] == 7.1 and after["net"] == round(40 + 6 - 7.10 - 5, 2)
+    for k in ("notes", "shipping_charged", "shipping_cost", "sold_on", "price", "quantity", "item_id"):
+        assert after[k] == before[k], k
+    assert after["notes"] == "order 123"
+    updated = [d for topic, d in registry.events if topic == "sale.updated"]
+    assert updated[-1] == {"sale_id": sale["id"], "item_id": iid, "net": after["net"], "fields": ["fees"]}
+    assert out["changed"] == ["fees", "net"]
+
+
+def test_inventory_sale_update_with_nothing_new_is_not_reported_as_a_correction(registry):
+    t = _tools(registry)
+    iid, sale = _sold_item(t)
+    out = json.loads(
+        t["inventory_sale"].invoke({"action": "update", "sale_id": sale["id"], "fees": 5, "shipping_cost": 5})
+    )
+    assert out["ok"] is False and "nothing changed" in out["error"]
+    assert out["sale"]["fees"] == 5.0 and out["sale"]["net"] == sale["net"]
+    assert not [d for topic, d in registry.events if topic == "sale.updated"]
+    # the next real change still lands and is reported with only what moved
+    real = json.loads(
+        t["inventory_sale"].invoke({"action": "update", "sale_id": sale["id"], "fees": 5, "shipping_cost": 6.5})
+    )
+    assert real["ok"] is True and real["changed"] == ["net", "shipping_cost"]
+    updated = [d for topic, d in registry.events if topic == "sale.updated"]
+    assert updated == [{"sale_id": sale["id"], "item_id": iid, "net": 34.5, "fields": ["shipping_cost"]}]

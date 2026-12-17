@@ -55,6 +55,10 @@ prompts:
 
   - {id: sale-05, prompt: "BB-003 sold on facebook marketplace for 40, local pickup.", expect: [inventory_mark_sold], capability: sale}
 
+  - {id: salefix-01, prompt: "Sale 21 went on the wrong item, it was actually BB-015 that sold, not BB-014.", expect: [inventory_sale], capability: salefix}
+  - {id: salefix-02, prompt: "The eBay order for sale 18 settled: fees were $7.10 and postage cost $5.80.", expect: [inventory_sale], capability: salefix}
+  - {id: salefix-03, prompt: "Sale 9 never happened, the buyer backed out before paying. Take it off the books.", expect: [inventory_sale], capability: salefix}
+
   - {id: listing-01, prompt: "I listed BB-014 on eBay at $49: https://www.ebay.com/itm/100000000001", expect: [inventory_listing], capability: listing}
   - {id: listing-02, prompt: "Which of my eBay listings are still active for KT-HC-01?", expect: [inventory_get, inventory_listing], capability: listing}
   - {id: listing-03, prompt: "The eBay listing for BB-003 ended without selling. Mark that listing ended.", expect: [inventory_get, inventory_listing], capability: listing}

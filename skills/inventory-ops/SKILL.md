@@ -27,6 +27,12 @@ not a note. If a number is not in the inventory, it has not been decided.
   closes as sold; one on any other channel is flagged `needs_end` (still up on that
   marketplace) and the result lists it. Tell the operator to end it there — the view shows it
   under Next → End these listings until they tap **I ended it**.
+  **Correcting a sale** — `inventory_sale`, never a second `inventory_mark_sold` and never
+  resetting the item with `inventory_upsert_item`. Recorded on the wrong item: `reassign`
+  (sale_id, item_id) moves it and fixes both items' stock. Never happened or recorded twice:
+  `void` with a reason. Real eBay fees and postage known once the order settles: `update`
+  with just those fields (net is recomputed). Price or quantity wrong: `void`, then record it
+  again. Find the sale id with `inventory_get` or `inventory_packing list`.
 - **Bins** — where an item physically is (B01, B02 …). `inventory_bins` lists, creates,
   relabels and deletes empty bins; `inventory_move_to_bin` records a move;
   `inventory_list(bin_id="B03")` shows a bin's contents, `bin_id="-"` the items in no bin.
