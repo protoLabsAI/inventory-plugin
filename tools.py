@@ -333,19 +333,23 @@ def build_tools(store: InventoryStore, cfg: dict, *, emit=lambda topic, data: No
         state: str = "ended",
         notes: str = "",
     ) -> str:
-        """Track where an item is listed. action="add" (item_id, channel, url, price) records a live listing and moves an available item to listed; action="end" (listing_id, state=ended) closes it and returns the item to available if nothing else is live; action="to_end" lists listings still up on a marketplace for items that sold elsewhere (end them there, then action="end"). Dollars."""
+        """Track where an item is listed. action="add" (item_id, channel, url, price) records a live listing and moves an available item to listed; action="end" (listing_id, state=ended, optional notes saved on the listing) closes it and returns the item to available if nothing else is live; action="reactivate" (listing_id, optional notes) puts a needs_end or ended listing back to active when it is still live — e.g. a sale was recorded against the wrong item and flagged it needs_end — keeping its history in one record (a sold listing cannot be reactivated); action="to_end" lists listings still up on a marketplace for items that sold elsewhere (end them there, then action="end"). Dollars."""
         try:
             if action == "add":
                 listing = store.add_listing(item_id, channel=channel, url=url, price=price, notes=notes, actor=ACTOR)
                 emit("item.changed", {"id": item_id, "action": "listed"})
                 return json.dumps({"ok": True, "listing": listing})
             if action == "end":
-                listing = store.end_listing(int(listing_id), state=state, actor=ACTOR)
+                listing = store.end_listing(int(listing_id), state=state, notes=notes, actor=ACTOR)
                 emit("item.changed", {"id": listing["item_id"], "action": "listing_ended"})
+                return json.dumps({"ok": True, "listing": listing})
+            if action == "reactivate":
+                listing = store.reactivate_listing(int(listing_id), notes=notes, actor=ACTOR)
+                emit("item.changed", {"id": listing["item_id"], "action": "listing_reactivated"})
                 return json.dumps({"ok": True, "listing": listing})
             if action == "to_end":
                 return json.dumps({"ok": True, "listings": store.listings_to_end()})
-            return json.dumps({"ok": False, "error": "action must be 'add', 'end' or 'to_end'"})
+            return json.dumps({"ok": False, "error": "action must be 'add', 'end', 'reactivate' or 'to_end'"})
         except InventoryError as exc:
             return _err(exc)
 
