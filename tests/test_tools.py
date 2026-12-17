@@ -201,3 +201,63 @@ def test_inventory_sale_update_with_nothing_new_is_not_reported_as_a_correction(
     assert real["ok"] is True and real["changed"] == ["net", "shipping_cost"]
     updated = [d for topic, d in registry.events if topic == "sale.updated"]
     assert updated == [{"sale_id": sale["id"], "item_id": iid, "net": 34.5, "fields": ["shipping_cost"]}]
+
+
+def _listed_item(t):
+    iid = json.loads(t["inventory_upsert_item"].invoke({"name": "Team"}))["item"]["id"]
+    listing = json.loads(
+        t["inventory_listing"].invoke({"action": "add", "item_id": iid, "channel": "eBay", "price": 40})
+    )["listing"]
+    return iid, listing
+
+
+def test_listing_end_saves_notes(registry):
+    t = _tools(registry)
+    iid, listing = _listed_item(t)
+    out = json.loads(
+        t["inventory_listing"].invoke({"action": "end", "listing_id": listing["id"], "notes": "test note"})
+    )
+    assert out["ok"] is True
+    assert out["listing"]["notes"] == "test note" and out["listing"]["state"] == "ended"
+    got = json.loads(t["inventory_get"].invoke({"item_id": iid}))["item"]
+    assert got["listings"][0]["notes"] == "test note"
+    assert ("item.changed", {"id": iid, "action": "listing_ended"}) in registry.events
+
+
+def test_listing_reactivate_a_needs_end_listing(registry):
+    t = _tools(registry)
+    iid, listing = _listed_item(t)
+    sale = json.loads(t["inventory_mark_sold"].invoke({"item_id": iid, "price": 30, "channel": "Facebook"}))
+    assert sale["sale"]["needs_end"] == [listing["id"]]
+    out = json.loads(
+        t["inventory_listing"].invoke({"action": "reactivate", "listing_id": listing["id"], "notes": "wrong item sold"})
+    )
+    assert out["ok"] is True
+    assert out["listing"]["id"] == listing["id"] and out["listing"]["state"] == "active"
+    assert out["listing"]["notes"] == "wrong item sold"
+    assert json.loads(t["inventory_listing"].invoke({"action": "to_end"}))["listings"] == []
+    assert ("item.changed", {"id": iid, "action": "listing_reactivated"}) in registry.events
+
+
+def test_listing_reactivate_without_notes_keeps_existing(registry):
+    t = _tools(registry)
+    iid, listing = _listed_item(t)
+    t["inventory_listing"].invoke({"action": "end", "listing_id": listing["id"], "notes": "paused"})
+    out = json.loads(t["inventory_listing"].invoke({"action": "reactivate", "listing_id": listing["id"]}))
+    assert out["ok"] is True and out["listing"]["state"] == "active" and out["listing"]["notes"] == "paused"
+    assert json.loads(t["inventory_get"].invoke({"item_id": iid}))["item"]["status"] == "listed"
+
+
+def test_listing_reactivate_refuses_an_active_listing(registry):
+    t = _tools(registry)
+    _, listing = _listed_item(t)
+    before = len(registry.events)
+    out = json.loads(t["inventory_listing"].invoke({"action": "reactivate", "listing_id": listing["id"]}))
+    assert out["ok"] is False and "active" in out["error"]
+    assert len(registry.events) == before
+
+
+def test_listing_unknown_action_names_reactivate(registry):
+    t = _tools(registry)
+    out = json.loads(t["inventory_listing"].invoke({"action": "zap"}))
+    assert out["ok"] is False and "reactivate" in out["error"]

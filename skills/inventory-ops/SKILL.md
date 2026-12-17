@@ -21,7 +21,7 @@ not a note. If a number is not in the inventory, it has not been decided.
 - **Price observations** — the comps behind a target (source, n, p25/median/p75, query).
   `inventory_set_price` records one when you pass the comps. This is what makes a later
   re-price explainable.
-- **Listings** — where an item is up (channel, url, price). `inventory_listing add|end`.
+- **Listings** — where an item is up (channel, url, price). `inventory_listing add|end|reactivate|to_end`; `end` and `reactivate` take optional `notes` saved on the listing. `reactivate` puts a `needs_end` or `ended` listing back to active — use it when a sale recorded against the wrong item flagged a listing that is still live (a sold listing can't be reactivated).
 - **Sales** — what it actually sold for. `inventory_mark_sold` computes
   `net = price + shipping charged − fees − shipping cost`. A live listing on the SAME channel
   closes as sold; one on any other channel is flagged `needs_end` (still up on that
