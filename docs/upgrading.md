@@ -6,6 +6,13 @@ open. Take a copy of `inventory.db` before a big jump anyway.
 
 ## 0.18.0
 
+- **Store listing corrections preserve history.** `Store.end_listing` now accepts optional `notes`,
+  saved in the same transaction and recorded in the audit entry. Empty notes preserve existing notes.
+- **Restore a still-live listing** with `Store.reactivate_listing(listing_id, notes="", actor="")`.
+  It restores `needs_end` or `ended` listings to `active`, clears `ended_on`, saves non-empty notes,
+  and records a `reactivate` audit entry. Available items become listed; other item statuses and
+  recorded sales stay unchanged. Active, sold, and unknown listings are rejected. This is a Store
+  API addition; agent-tool wiring follows separately. No database migration is needed.
 - **The agent can correct a recorded sale.** A new tool, `inventory_sale`, has three actions:
   `reassign` moves a sale recorded on the wrong item to the right one and puts the stock back on the
   wrong item; `void` (a reason is required) removes a sale that never happened from realized totals and
