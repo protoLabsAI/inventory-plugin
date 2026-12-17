@@ -97,3 +97,60 @@ def test_the_api_lists_listings_to_end_and_ends_one(registry):
     assert [r["id"] for r in rows] == [lid]
     assert c.post(api + f"/listings/{lid}/end", json={"state": "ended"}).status_code == 200
     assert c.get(api + "/listings/to-end").json()["listings"] == []
+
+
+@pytest.mark.parametrize("notes", ["", "test note"])
+def test_end_listing_saves_notes_only_when_supplied(store, notes):
+    _item(store)
+    listing = store.add_listing("X", channel="Discord", notes="original")
+    ended = store.end_listing(listing["id"], notes=notes, actor="t")
+    assert ended["state"] == "ended"
+    assert ended["notes"] == (notes or "original")
+    audit = store.audit_log()[0]
+    assert audit["action"] == "end"
+    if notes:
+        assert audit["changes"]["notes"] == ["original", notes]
+    else:
+        assert "notes" not in audit["changes"]
+
+
+@pytest.mark.parametrize("notes", ["", "wrong item sold"])
+def test_reactivate_needs_end_preserves_sale_and_listing(store, notes):
+    _item(store)
+    listing = store.add_listing("X", channel="Discord", notes="original")
+    store.mark_sold("X", price=30, channel="Facebook", actor="t")
+    sales = store.list_sales()
+    restored = store.reactivate_listing(listing["id"], notes=notes, actor="t")
+    assert restored == {**listing, "notes": notes or "original"}
+    assert store.listings_to_end() == []
+    assert store.get_item("X")["status"] == "sold"
+    assert store.list_sales() == sales
+    audit = store.audit_log()[0]
+    assert (audit["entity"], audit["action"], audit["actor"]) == ("listing", "reactivate", "t")
+
+
+@pytest.mark.parametrize("status", ["available", "planned", "listed", "sold", "kept", "withdrawn"])
+def test_reactivate_ended_updates_only_available_item(store, status):
+    _item(store)
+    listing = store.add_listing("X", channel="Discord", notes="original")
+    store.end_listing(listing["id"], ended_on="2026-11-01")
+    if status == "sold":
+        store.mark_sold("X", price=30, channel="Facebook")
+    else:
+        store.upsert_item({"id": "X", "status": status})
+    restored = store.reactivate_listing(listing["id"], notes="still live", actor="t")
+    assert restored == {**listing, "notes": "still live"}
+    assert store.get_item("X")["status"] == ("listed" if status == "available" else status)
+    assert store.audit_log()[0]["changes"]["notes"] == ["original", "still live"]
+
+
+@pytest.mark.parametrize("state", ["active", "sold", "unknown"])
+def test_reactivate_invalid_listing_changes_nothing(store, state):
+    _item(store)
+    listing = store.add_listing("X", channel="Discord", notes="original")
+    if state == "sold":
+        store.mark_sold("X", price=30, channel="Discord")
+    before = store.get_item("X"), store.list_sales(), store.audit_log()
+    with pytest.raises(InventoryError):
+        store.reactivate_listing(999999 if state == "unknown" else listing["id"], notes="ignored", actor="t")
+    assert (store.get_item("X"), store.list_sales(), store.audit_log()) == before

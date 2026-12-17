@@ -1283,7 +1283,9 @@ class InventoryStore:
             out = con.execute("SELECT * FROM listings WHERE id=?", (cur.lastrowid,)).fetchone()
         return _listing_row_to_dict(out)
 
-    def end_listing(self, listing_id: int, *, state: str = "ended", ended_on: str = "", actor: str = "") -> dict:
+    def end_listing(
+        self, listing_id: int, *, state: str = "ended", ended_on: str = "", notes: str = "", actor: str = ""
+    ) -> dict:
         if state == "sold":
             raise InventoryError("record the sale with mark_sold — it closes the listing as sold itself")
         if state == "needs_end":
@@ -1304,7 +1306,34 @@ class InventoryStore:
             status = con.execute("SELECT status FROM items WHERE id=?", (row["item_id"],)).fetchone()["status"]
             if not live and status == "listed":
                 con.execute("UPDATE items SET status='available', updated_at=? WHERE id=?", (now_iso(), row["item_id"]))
-            self._audit(con, "listing", listing_id, "end", actor, {"state": state})
+            changes = {"state": state}
+            if notes:
+                con.execute("UPDATE listings SET notes=? WHERE id=?", (notes, listing_id))
+                changes["notes"] = [row["notes"], notes]
+            self._audit(con, "listing", listing_id, "end", actor, changes)
+            out = con.execute("SELECT * FROM listings WHERE id=?", (listing_id,)).fetchone()
+        return _listing_row_to_dict(out)
+
+    def reactivate_listing(self, listing_id: int, *, notes: str = "", actor: str = "") -> dict:
+        """Restore a listing without undoing a sale."""
+        with self._tx() as con:
+            row = con.execute("SELECT * FROM listings WHERE id=?", (listing_id,)).fetchone()
+            if row is None:
+                raise InventoryError(f"no listing {listing_id}")
+            if row["state"] not in ("needs_end", "ended"):
+                raise InventoryError(
+                    f"listing {listing_id} is {row['state']}; only needs_end or ended can be reactivated"
+                )
+            con.execute("UPDATE listings SET state='active', ended_on='' WHERE id=?", (listing_id,))
+            changes = {"state": [row["state"], "active"]}
+            if notes:
+                con.execute("UPDATE listings SET notes=? WHERE id=?", (notes, listing_id))
+                changes["notes"] = [row["notes"], notes]
+            con.execute(
+                "UPDATE items SET status='listed', updated_at=? WHERE id=? AND status='available'",
+                (now_iso(), row["item_id"]),
+            )
+            self._audit(con, "listing", listing_id, "reactivate", actor, changes)
             out = con.execute("SELECT * FROM listings WHERE id=?", (listing_id,)).fetchone()
         return _listing_row_to_dict(out)
 
