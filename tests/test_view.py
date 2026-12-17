@@ -220,6 +220,20 @@ def test_history_reads_as_sentences_not_json():
     ]
 
 
+def test_history_describes_reactivated_listings(store):
+    import json
+
+    store.upsert_item({"id": "X", "name": "Thing"})
+    listing = store.add_listing("X", channel="Discord")
+    store.mark_sold("X", price=30, channel="eBay")
+    for notes in ("", "Sale recorded against wrong item"):
+        store.reactivate_listing(listing["id"], notes=notes, actor="t")
+        audit = store.audit_log(limit=1)[0]
+        out = _run_page("\nconsole.log(JSON.stringify(auditLine(" + json.dumps(audit) + ")));\n")
+        assert out == f"Listing {listing['id']} reactivated"
+        store.end_listing(listing["id"])
+
+
 def test_a_failed_kit_stops_the_page_with_a_loud_error():
     """No kit means no bearer: the page must name the file and start nothing."""
     from inventory_plugin.view import PAGE
