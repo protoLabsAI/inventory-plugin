@@ -13,6 +13,13 @@ open. Take a copy of `inventory.db` before a big jump anyway.
   and records a `reactivate` audit entry. Available items become listed; other item statuses and
   recorded sales stay unchanged. Active, sold, and unknown listings are rejected. This is a Store
   API addition; agent-tool wiring follows separately. No database migration is needed.
+- **The agent can correct a recorded sale.** A new tool, `inventory_sale`, has three actions:
+  `reassign` moves a sale recorded on the wrong item to the right one and puts the stock back on the
+  wrong item; `void` (a reason is required) removes a sale that never happened from realized totals and
+  the pick list and returns the stock; `update` fills in the real fees, shipping, notes or date once an
+  order settles, and recomputes net. Each change is audited. Before, a wrong sale stayed on the books.
+- **New events** `inventory.sale.voided`, `inventory.sale.reassigned` and `inventory.sale.updated`, next
+  to `inventory.sale.recorded`. No database migration.
 
 ## 0.17.0
 

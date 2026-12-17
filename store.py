@@ -1627,7 +1627,10 @@ class InventoryStore:
                         audit[k] = [sale[k], v]
                 self._audit(con, "sale", sale["id"], "update", actor, audit)
             out = con.execute("SELECT * FROM sales WHERE id=?", (sale["id"],)).fetchone()
-        return _sale_row_to_dict(out)
+        result = _sale_row_to_dict(out)
+        # what actually changed (net included when it moved); empty when every value passed was already there
+        result["changed"] = sorted(k[: -len("_cents")] if k.endswith("_cents") else k for k in changed)
+        return result
 
     def listings_to_end(self) -> list[dict]:
         """Listings still up on a marketplace for an item that sold elsewhere (``needs_end``),
