@@ -182,3 +182,22 @@ def test_inventory_sale_update_changes_only_the_fields_passed(registry):
     assert after["notes"] == "order 123"
     updated = [d for topic, d in registry.events if topic == "sale.updated"]
     assert updated[-1] == {"sale_id": sale["id"], "item_id": iid, "net": after["net"], "fields": ["fees"]}
+    assert out["changed"] == ["fees", "net"]
+
+
+def test_inventory_sale_update_with_nothing_new_is_not_reported_as_a_correction(registry):
+    t = _tools(registry)
+    iid, sale = _sold_item(t)
+    out = json.loads(
+        t["inventory_sale"].invoke({"action": "update", "sale_id": sale["id"], "fees": 5, "shipping_cost": 5})
+    )
+    assert out["ok"] is False and "nothing changed" in out["error"]
+    assert out["sale"]["fees"] == 5.0 and out["sale"]["net"] == sale["net"]
+    assert not [d for topic, d in registry.events if topic == "sale.updated"]
+    # the next real change still lands and is reported with only what moved
+    real = json.loads(
+        t["inventory_sale"].invoke({"action": "update", "sale_id": sale["id"], "fees": 5, "shipping_cost": 6.5})
+    )
+    assert real["ok"] is True and real["changed"] == ["net", "shipping_cost"]
+    updated = [d for topic, d in registry.events if topic == "sale.updated"]
+    assert updated == [{"sale_id": sale["id"], "item_id": iid, "net": 34.5, "fields": ["shipping_cost"]}]

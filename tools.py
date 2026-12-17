@@ -265,7 +265,7 @@ def build_tools(store: InventoryStore, cfg: dict, *, emit=lambda topic, data: No
         shipping_cost: float | None = None,
         sold_on: str | None = None,
     ) -> str:
-        """Correct a sale already recorded with inventory_mark_sold, in one call; every change is audited. action="reassign" (sale_id, item_id): a sale recorded on the WRONG item — move it to the right one (the wrong item gets its stock back, the right one is decremented or marked sold); don't record a second sale and don't reset the item with inventory_upsert_item. A target already sold/kept/withdrawn is refused unless force=True. action="void" (sale_id, reason required): a sale that never happened or was recorded twice — removes it from realized totals and the pick list and gives the item its stock back. action="update" (sale_id plus any of fees, shipping_charged, shipping_cost, notes, sold_on YYYY-MM-DD): fill in the real fees and postage once an order settles, or fix the note or date; only the fields you pass change and net is recomputed. Price and quantity can't be edited: void and record the sale again. Dollars. Find sale ids with inventory_get (its sales) or inventory_packing list."""
+        """Correct a sale already recorded with inventory_mark_sold, in one call; every change is audited. action="reassign" (sale_id, item_id): a sale recorded on the WRONG item — move it to the right one (the wrong item gets its stock back, the right one is decremented or marked sold); don't record a second sale and don't reset the item with inventory_upsert_item. A target already sold/kept/withdrawn is refused unless force=True. action="void" (sale_id, reason required): a sale that never happened or was recorded twice — removes it from realized totals and the pick list and gives the item its stock back. action="update" (sale_id plus any of fees, shipping_charged, shipping_cost, notes, sold_on YYYY-MM-DD): fill in the real fees and postage once an order settles, or fix the note or date; only the fields you pass change and net is recomputed (values the sale already has come back ok=false, "nothing changed"). Price and quantity can't be edited: void and record the sale again. Dollars. Find sale ids with inventory_get (its sales) or inventory_packing list."""
         try:
             if action == "void":
                 sale = store.void_sale(sale_id, reason=reason, actor=ACTOR)
@@ -298,11 +298,26 @@ def build_tools(store: InventoryStore, cfg: dict, *, emit=lambda topic, data: No
                         }
                     )
                 sale = store.update_sale(sale_id, actor=ACTOR, **fields)
+                changed = sale.pop("changed", [])
+                if not changed:
+                    # every value passed was already on the sale: nothing written, nothing audited, no event
+                    return json.dumps(
+                        {
+                            "ok": False,
+                            "error": f"nothing changed: sale {sale['id']} already has those values",
+                            "sale": sale,
+                        }
+                    )
                 emit(
                     "sale.updated",
-                    {"sale_id": sale["id"], "item_id": sale["item_id"], "net": sale["net"], "fields": sorted(fields)},
+                    {
+                        "sale_id": sale["id"],
+                        "item_id": sale["item_id"],
+                        "net": sale["net"],
+                        "fields": [k for k in changed if k != "net"],
+                    },
                 )
-                return json.dumps({"ok": True, "sale": sale})
+                return json.dumps({"ok": True, "sale": sale, "changed": changed})
             return json.dumps({"ok": False, "error": "action must be 'void', 'reassign' or 'update'"})
         except InventoryError as exc:
             return _err(exc)

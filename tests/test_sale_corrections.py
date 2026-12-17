@@ -197,6 +197,7 @@ def test_update_changes_only_given_fields_recomputes_net_and_audits(store):
     assert ch["fees"] == [5.0, 6.5] and ch["shipping_cost"] == [6.0, 7.25]
     assert ch["notes"] == ["", "settled"] and ch["sold_on"] == ["2026-11-01", "2026-11-02"]
     assert ch["net"] == [47.0, 44.25]
+    assert out["changed"] == ["fees", "net", "notes", "shipping_cost", "sold_on"]
     assert "shipping_charged" not in ch and "price" not in ch
 
 
@@ -212,7 +213,7 @@ def test_update_with_no_change_writes_no_audit(store):
     _item(store, "A")
     sale = store.mark_sold("A", price=20, channel="eBay", fees=2, actor="t")
     out = store.update_sale(sale["id"], fees=2, actor="t")
-    assert out["fees"] == 2.0
+    assert out["fees"] == 2.0 and out["changed"] == []
     assert not [a for a in _audits(store, "sale", sale["id"]) if a["action"] == "update"]
 
 
