@@ -4,6 +4,16 @@ Version notes that change behavior, newest first. Installing or updating through
 database migrations for you: every one is additive, and an older database upgrades in place on first
 open. Take a copy of `inventory.db` before a big jump anyway.
 
+## 0.18.0
+
+- **The agent can correct a recorded sale.** A new tool, `inventory_sale`, has three actions:
+  `reassign` moves a sale recorded on the wrong item to the right one and puts the stock back on the
+  wrong item; `void` (a reason is required) removes a sale that never happened from realized totals and
+  the pick list and returns the stock; `update` fills in the real fees, shipping, notes or date once an
+  order settles, and recomputes net. Each change is audited. Before, a wrong sale stayed on the books.
+- **New events** `inventory.sale.voided`, `inventory.sale.reassigned` and `inventory.sale.updated`, next
+  to `inventory.sale.recorded`. No database migration.
+
 ## 0.17.0
 
 - **The camera shows what it read.** In Put away, a **Scanned** list sits right under the video, newest
