@@ -13,8 +13,8 @@ tools below. Prices go in and come out in dollars; the database stores cents.
 | `inventory_summary` | The P&L per lot: what it cost, what's left to sell at low/target/high, what's been realized (gross and net), and the projected net if the rest sells at target. The start for "how are we doing" |
 | `inventory_list` | Items with their target, status and bin, ordered by game system, lot, then category. Filters: lot, status (comma-separated), category, system, bin (`-` for no bin) and a text search |
 | `inventory_save_photos` | Save all photos in the latest user message or selected media IDs in the same conversation to an existing item |
-| `inventory_find_stock_photo` | Search Openverse for CC0 or Public Domain Mark images by model and variant |
-| `inventory_save_stock_photo` | Download a selected result by ID with its source and license. Used or unknown-condition items keep it for reference only |
+| `inventory_find_stock_photo` | Show the Openverse CC0 and Public Domain Mark gallery. Pass the item ID separately from public search terms and set `max_photos` from one to six |
+| `inventory_save_stock_photo` | Download selected results in order via `photo_ids` or one `photo_id` with its source and license. Used or unknown-condition items keep it for reference only |
 | `inventory_get` | One item in full: its fields, listings, sales and last 20 price observations |
 | `inventory_stale` | What needs attention: listings live longer than `listed_days`, and unsold items whose price evidence is older than `price_days` or missing (`0` uses the Stale price setting) |
 | `inventory_reprice_plan` | The re-price worklist: unsold items with stale or missing evidence, oldest first, capped, each with a suggested eBay search and its current band |

@@ -24,7 +24,7 @@ lots and sell piece by piece fits.
 
 Open an item and select **Add photos**. Select one or more JPEG, PNG or still WebP files. On a Mac, HEIC files convert to JPEG. Each item holds up to 24 direct photos of up to 20 MB each. Select an image to download it. **Remove** deletes the Inventory copy.
 
-In a regular Merchant chat, attach pictures and say “Save these photos to item BB-014.” The agent saves a separate copy with personal metadata stripped. For stock photos, ask “Find a stock photo of the white Nintendo Switch OLED.” Check the exact variant and rights at the linked source before asking Merchant to save a result. Search covers Openverse CC0 and Public Domain Mark results on Wikimedia Commons and Flickr.
+In a regular Merchant chat, attach pictures and say “Save these photos to item BB-014.” The agent saves a separate copy with personal metadata stripped. For stock photos, ask “Find a stock photo of the white Nintendo Switch OLED.” In the inline gallery, check the variant and license using **Source**, then select photos in order and choose **Use photos**. The selection goes back to Merchant as a visible chat request. Ask for one photo to choose a single image, or set a limit such as “Let me pick up to three.” Search covers Openverse CC0 and Public Domain Mark results on Wikimedia Commons and Flickr.
 
 Real photos come first in listing downloads. Stock images only join them for clearly new items. [eBay requires actual photos for used items](https://www.ebay.com/help/selling/listings/adding-pictures-listing?id=4148). Upload the downloaded files to Seller Hub when reviewing a draft.
 

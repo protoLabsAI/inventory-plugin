@@ -49,7 +49,7 @@ def as_bool(value, default: bool) -> bool:
     return bool(value)
 
 
-def build_tools(store: InventoryStore, cfg: dict, *, emit=lambda topic, data: None):
+def build_tools(store: InventoryStore, cfg: dict, *, emit=lambda topic, data: None, encode_component=None):
     from langchain_core.tools import tool
 
     @tool
@@ -115,31 +115,54 @@ def build_tools(store: InventoryStore, cfg: dict, *, emit=lambda topic, data: No
         return json.dumps({"ok": True, "item_id": item_id, "saved": saved})
 
     @tool
-    def inventory_find_stock_photo(query: str) -> str:
-        """Find stock photo candidates on Openverse for an exact product name, model and variant. Send public product terms only. Show source links and licenses, check exact match and rights. Save the chosen result with inventory_save_stock_photo. Used items need real photos on eBay."""
+    def inventory_find_stock_photo(query: str, item_id: str = "", max_photos: int = 6) -> str:
+        """Find reusable stock images and show a selectable chat gallery. Use public product terms only in query. Pass the target item_id when known. Set max_photos to 1 for a single pick or 2–6 for multiple. Wait for the user's choice before saving. Never infer condition from stock photos."""
+        from .photo_picker import KIND, MAX_CHOICES, picker_props, validate
         from .photo_sources import stock_photos
 
+        if not 1 <= max_photos <= MAX_CHOICES:
+            return _err(InventoryError("Choose a limit between 1 and 6."))
+        if item_id and not store.get_item(item_id):
+            return _err(InventoryError("unknown inventory item"))
         try:
-            return json.dumps({"ok": True, "results": stock_photos(query)})
+            results = stock_photos(query)
         except (httpx.HTTPError, ValueError, KeyError, InventoryError) as exc:
             return _err(exc)
+        text = json.dumps({"ok": True, "results": results})
+        if not encode_component or not results:
+            return text
+        props = picker_props(results, item_id, max_photos)
+        if validate(props):
+            return text
+        return text + "\n" + encode_component(KIND, props)
 
     @tool
-    def inventory_save_stock_photo(item_id: str, photo_id: str) -> str:
-        """Save a chosen Openverse stock photo by result ID with credit. Only use an exact match the operator wants. Stock is reference-only for used or uncertain condition. Never infer actual condition or contents from it."""
-        from .photo_sources import download_stock
+    def inventory_save_stock_photo(item_id: str, photo_id: str = "", photo_ids: list[str] | None = None) -> str:
+        """Save user-selected Openverse stock photos with source credits. Supply a single photo_id or photo_ids in selection order for a gallery pick. Use the exact IDs in the user's message. Used and uncertain-condition items keep stock for reference only."""
+        from .photo_sources import OPENVERSE_ID, download_stock
 
-        try:
-            if not store.get_item(item_id):
-                raise InventoryError("unknown inventory item")
-            data, credit = download_stock(photo_id)
-            photo = save_photo(item_id, data, "stock", credit)
-            saved = next(p for p in store.get_item(item_id)["photos"] if p["photo_id"] == photo["photo_id"])
-            return json.dumps(
-                {"ok": True, "item_id": item_id, "photo": saved, "duplicate": photo.get("duplicate", False)}
-            )
-        except (httpx.HTTPError, ValueError, KeyError, InventoryError, OSError) as exc:
-            return _err(exc)
+        if not store.get_item(item_id):
+            return _err(InventoryError("unknown inventory item"))
+        ids = list(dict.fromkeys(photo_ids or [photo_id]))
+        if (photo_id and photo_ids) or not 1 <= len(ids) <= 6 or any(not OPENVERSE_ID.fullmatch(i) for i in ids):
+            return _err(InventoryError("Supply photo_id or a list of 1–6 selected Openverse photo_ids."))
+        saved, failed = [], []
+        for selected in ids:
+            try:
+                data, credit = download_stock(selected)
+                photo = save_photo(item_id, data, "stock", credit)
+                current = store.get_item(item_id)
+                record = next(
+                    (p for p in (current or {}).get("photos", []) if p["photo_id"] == photo["photo_id"]), None
+                )
+                if record is None:
+                    raise InventoryError("photo was removed")
+                saved.append({"id": selected, "photo": record, "duplicate": photo.get("duplicate", False)})
+            except (httpx.HTTPError, ValueError, KeyError, InventoryError, OSError) as exc:
+                failed.append({"id": selected, "error": str(exc)})
+        if not photo_ids:
+            return json.dumps({"ok": bool(saved), "item_id": item_id, **(saved or failed)[0]})
+        return json.dumps({"ok": not failed, "item_id": item_id, "saved": saved, "failed": failed})
 
     @tool
     def inventory_upsert_lot(

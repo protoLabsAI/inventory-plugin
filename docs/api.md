@@ -130,6 +130,7 @@ a declared view).
 
 | Method | Path | What it does |
 |---|---|---|
+| `GET` | `/photo-picker.html` | Static sandboxed stock picker. The host sends the selected search results after pairing |
 | `GET` | `/view` | The console view's page. Its data comes from the operator surface |
 | `GET` | `/b/{bin_id}` | A bin label's landing page. A browser signed in to this console goes straight to the bin; anyone else sees how to open it in the app. The same response for a bin that exists and one that doesn't |
 | `GET` | `/i/{item_id}` | An item label's landing page, the same way |

@@ -2591,6 +2591,19 @@ def build_view_router(cfg: dict):
 
     r = APIRouter()
 
+    @r.get("/photo-picker.html", response_class=HTMLResponse, include_in_schema=False)
+    def _picker():
+        from .photo_picker import FRAME
+
+        return HTMLResponse(
+            Path(__file__).with_name(FRAME).read_text(encoding="utf-8"),
+            headers={
+                "Cache-Control": "no-cache",
+                "Referrer-Policy": "no-referrer",
+                "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src https://upload.wikimedia.org https://live.staticflickr.com; base-uri 'none'; form-action 'none'",
+            },
+        )
+
     @r.get(VIEW_PATH, response_class=HTMLResponse, include_in_schema=False)
     async def _view():
         return HTMLResponse(served_page())

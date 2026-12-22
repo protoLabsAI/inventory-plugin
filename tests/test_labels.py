@@ -224,10 +224,15 @@ def test_migration_adds_labels_printed_on_to_an_older_db(tmp_path):
         s.mark_labels_printed(["B02"], actor="t")
 
 
-def test_the_manifest_exempts_exactly_the_label_hop_from_the_host_auth_gate():
+def test_the_manifest_exempts_only_label_routes_and_static_picker():
     # The host only auto-exempts `views:` paths. The hop is opened by the iPhone Camera app with
     # no bearer, so it must be declared, and nothing broader than its own subtree may be.
     import yaml
 
     manifest = yaml.safe_load((Path(__file__).resolve().parents[1] / "protoagent.plugin.yaml").read_text())
-    assert manifest["public_paths"] == ["/plugins/inventory/b/", "/plugins/inventory/i/", "/plugins/inventory/sheet/"]
+    assert manifest["public_paths"] == [
+        "/plugins/inventory/b/",
+        "/plugins/inventory/i/",
+        "/plugins/inventory/sheet/",
+        "/plugins/inventory/photo-picker.html",
+    ]

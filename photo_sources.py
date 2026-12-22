@@ -54,15 +54,29 @@ def chat_images(state, media_ids):
         raise InventoryError("Photo unavailable in this chat. Attach it here or use Add photos.")
 
 
+OPENVERSE_ID = re.compile(r"[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}")
+
+
+def image_url_allowed(url):
+    if not isinstance(url, str) or len(url) > 2048 or any(c in url for c in "\r\n\t\\"):
+        return False
+    try:
+        parsed = urlsplit(url)
+    except ValueError:
+        return False
+    return (
+        parsed.scheme == "https"
+        and parsed.netloc in _HOSTS
+        and parsed.path.lower().endswith((".jpg", ".jpeg", ".png", ".webp"))
+    )
+
+
 def _candidate(row):
-    url = row.get("url") or ""
-    parsed = urlsplit(url)
     if (
-        parsed.scheme != "https"
-        or parsed.netloc not in _HOSTS
+        not image_url_allowed(row.get("url"))
         or row.get("license") not in ("cc0", "pdm")
         or row.get("mature")
-        or not parsed.path.lower().endswith((".jpg", ".jpeg", ".png", ".webp"))
+        or not OPENVERSE_ID.fullmatch(str(row.get("id")))
     ):
         return None
     return {
@@ -77,11 +91,16 @@ def stock_photos(query):
     with httpx.Client(timeout=12, headers=_HEADERS, trust_env=False) as client:
         resp = client.get(_SEARCH, params={"q": query, "license": "cc0,pdm", "page_size": 20, "mature": "false"})
         resp.raise_for_status()
-        return [candidate for row in resp.json()["results"] if (candidate := _candidate(row))][:6]
+        matches = {}
+        for row in resp.json()["results"]:
+            candidate = _candidate(row)
+            if candidate:
+                matches.setdefault(candidate["id"], candidate)
+        return list(matches.values())[:6]
 
 
 def download_stock(photo_id):
-    if not re.fullmatch("[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}", photo_id):
+    if not OPENVERSE_ID.fullmatch(photo_id):
         raise InventoryError("Use an Openverse result ID from inventory_find_stock_photo.")
     with httpx.Client(timeout=15, headers=_HEADERS, trust_env=False) as client:
         resp = client.get(_SEARCH + photo_id + "/")

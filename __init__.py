@@ -54,10 +54,22 @@ def register(registry) -> None:
         except Exception:  # noqa: BLE001 — the bus is best-effort
             log.debug("[inventory] emit %s failed", topic, exc_info=True)
 
+    encode = None
+    if getattr(registry, "register_component", None):
+        try:
+            from graph.sdk import encode_component
+
+            from .photo_picker import FRAME, KIND, validate
+
+            registry.register_component(KIND, validate, frame=FRAME)
+            encode = encode_component
+        except (ImportError, TypeError, ValueError):
+            log.warning("[inventory] inline picker unavailable, using text results", exc_info=True)
+
     try:
         from .tools import build_tools
 
-        for t in build_tools(store, cfg, emit=emit):
+        for t in build_tools(store, cfg, emit=emit, encode_component=encode):
             registry.register_tool(t)
     except Exception:  # noqa: BLE001 — one bad contribution must not sink the rest
         log.exception("[inventory] registering tools failed")
