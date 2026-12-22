@@ -6,7 +6,7 @@ choice is in [design-decisions.md](design-decisions.md).
 ## One database is the source of truth
 
 Everything lives in one SQLite file the plugin owns, `inventory.db`, in the host's instance-scoped plugin store
-(or at `db_path`). Each agent and the dev sandbox get their own. Scan photos are kept beside it, stripped of
+(or at `db_path`). Each agent and the dev sandbox get their own. Scan and item photos are kept beside it, stripped of
 metadata. Spreadsheets are an import and an export, never the record.
 
 Every write is one transaction under a process lock, so a parallel tool call can't half-apply.

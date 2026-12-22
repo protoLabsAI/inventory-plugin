@@ -18,7 +18,7 @@ inventory:
 
 | Key | Default | In Settings | What it does |
 |---|---|---|---|
-| `db_path` | `""` | no | Where the SQLite file lives. Blank uses the host's instance-scoped plugin store, so every agent and the dev sandbox get their own database. Set it only to point at an existing file. Scan photos are kept beside the database |
+| `db_path` | `""` | no | Where the SQLite file lives. Blank uses the host's instance-scoped plugin store, so every agent and the dev sandbox get their own database. Set it only to point at an existing file. Scan and item photos are kept beside the database |
 | `workspace_dir` | `""` | Workspace directory | Relative paths given to `inventory_import_csv` and `inventory_export_csv` resolve here. Blank uses the process working directory. Point it at the agent workspace |
 
 ## Weekly review

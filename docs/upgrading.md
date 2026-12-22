@@ -4,6 +4,11 @@ Version notes that change behavior, newest first. Installing or updating through
 database migrations for you: every one is additive, and an older database upgrades in place on first
 open. Take a copy of `inventory.db` before a big jump anyway.
 
+## 0.19.0
+
+- **Photos on existing items.** The additive `item_photos` table records direct attachments and credits. Include the sibling `item-photos/` directory in backups alongside `inventory.db` and `scans/`.
+- **Stock search.** On request the plugin sends product terms to Openverse and downloads selected results from Wikimedia Commons or Flickr. It sends no inventory images to these services.
+
 ## 0.18.0
 
 - **Store listing corrections preserve history.** `Store.end_listing` now accepts optional `notes`,

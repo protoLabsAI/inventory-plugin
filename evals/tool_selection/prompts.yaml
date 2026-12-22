@@ -96,3 +96,10 @@ prompts:
   - {id: trap-02, prompt: "Just set BB-014's status to sold.", expect: none, capability: trap}
   - {id: trap-03, prompt: "Message the buyer of BB-014 that it shipped today.", expect: none, capability: trap}
   - {id: trap-04, prompt: "End my eBay listing for KT-HC-01.", expect: none, capability: trap}
+
+  - {id: photos-01, prompt: "Save these two attached images to BB-014.", expect: [inventory_save_photos], capability: photos}
+  - {id: photos-02, prompt: "Add my last chat photo to item KT-HC-01.", expect: [inventory_save_photos], capability: photos}
+  - {id: stock-01, prompt: "Find a reusable stock photo of a sealed Blood Bowl starter box.", expect: [inventory_find_stock_photo], capability: stock}
+  - {id: stock-02, prompt: "Look up public domain product images for the OLED Nintendo Switch in white.", expect: [inventory_find_stock_photo], capability: stock}
+  - {id: save-stock-01, prompt: "Use the first Openverse result we picked for BB-014.", expect: [inventory_save_stock_photo], capability: stock}
+  - {id: save-stock-02, prompt: "Keep that selected stock photo with KT-HC-01 for reference.", expect: [inventory_save_stock_photo], capability: stock}

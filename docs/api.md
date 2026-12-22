@@ -69,6 +69,9 @@ Through a fleet hub, prefix the path with `/agents/<agent-id>`.
 | `POST` | `/items/{item_id}/draft/copied` | Note that you copied the draft |
 | `POST` | `/items/{item_id}/draft/sku-updated` | Note that you updated the Custom label on eBay after a bin move |
 | `POST` | `/items/{item_id}/draft/live` | "I listed it": the eBay item address records a listing and marks the item listed |
+| `POST` | `/items/{item_id}/photos` | Add a single raw image up to 20 MB. Identical sanitized bytes reuse the saved photo |
+| `GET` | `/items/{item_id}/photos/{photo_id}` | Fetch one direct attachment. Scan photos still use their scan route |
+| `DELETE` | `/items/{item_id}/photos/{photo_id}` | Remove a direct attachment from this item and future downloads |
 | `GET` | `/items/{item_id}/photos.zip` | The item's photos in listing order, cover first |
 
 ### Scans

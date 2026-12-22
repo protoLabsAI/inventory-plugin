@@ -172,6 +172,10 @@ PAGE = r"""<!doctype html>
   @media (max-width:999px){.col-lot{display:none}}
   @media (max-width:639px){.pline .form{grid-template-columns:1fr 1fr}}
   @media (prefers-reduced-motion:reduce){*{animation:none;transition:none}}
+  .item-gallery{display:grid;grid-template-columns:repeat(auto-fill,minmax(6.5rem,1fr));gap:var(--pl-space-2)}
+  .item-gallery figure{margin:0;min-width:0}
+  .item-gallery img{display:block;width:100%;aspect-ratio:1;object-fit:contain;background:var(--pl-color-bg-inset);border:var(--pl-border-width) solid var(--pl-color-border);border-radius:var(--pl-radius)}
+  .item-gallery figcaption{font-size:var(--pl-font-size-xs);padding:var(--pl-space-1) 0}
 </style>
 <script>
   // RULE 3 — slug-aware base: "" on the host window, "/agents/<slug>" through the fleet proxy.
@@ -407,6 +411,7 @@ PAGE = r"""<!doctype html>
   // ── drawer: the one surface for an item, a lot, and the history ──────────────
   let lastFocus = null;
   function closeDrawer() {
+    releasePhotos();
     if (state.drawer && state.drawer.kind === "scan") {
       stopPoll();
       if (SC.id && !(SC.data && SC.data.finished_at)) { toast("Saved. Pick it up from Next, under Needs a look"); setTimeout(refresh, 0); }
@@ -419,6 +424,7 @@ PAGE = r"""<!doctype html>
     lastFocus = null;
   }
   function paintDrawer(title, body, foot = "") {
+    releasePhotos();
     if (!$("#overlay-root").innerHTML) lastFocus = document.activeElement;
     const side = narrow() ? "bottom" : "right";
     const scroll = $("#overlay-root .pl-drawer__body"); const top = scroll ? scroll.scrollTop : 0;
@@ -451,6 +457,7 @@ PAGE = r"""<!doctype html>
       if (mine !== drawerSeq) return;
       state.openDraft = dr ? dr.draft : null;
       paintDrawer(esc(item.name), itemBody(item, audit, state.openDraft), itemFoot(item));
+      loadGallery();
       draftPoll(id, mine);
     } catch (e) { if (mine === drawerSeq) { closeDrawer(); toast(e.message, "error"); } }
   }
@@ -620,6 +627,71 @@ PAGE = r"""<!doctype html>
     if (pk) parts.push(pk.name);
     return parts.length ? "<span>" + esc(parts.join(" · ")) + "</span>" : '<span class="muted">Not weighed</span>';
   }
+  const itemPhotoPath = (id) => "/items/" + encodeURIComponent(id) + "/photos";
+  const photoUrls = new Set();
+  function releasePhotos() {
+    photoUrls.forEach((url) => URL.revokeObjectURL(url));
+    photoUrls.clear();
+  }
+  function itemGallery(it) {
+    const rows = it.photos || [];
+    const tiles = rows.map((p, i) => {
+      const stock = p.source === "stock", credit = p.credit || {};
+      const label = stock ? (p.reference_only ? "Stock · reference only" : "Stock") + " · " + String(credit.license || "").toUpperCase()
+        : p.scan_id ? "Scan" : p.source === "chat" ? "Chat" : "Upload";
+      const path = (p.scan_id ? "/scans/" + encodeURIComponent(p.scan_id) + "/photos" : itemPhotoPath(it.id)) + "/" + encodeURIComponent(p.photo_id);
+      const source = stock && /^https:\/\//.test(credit.foreign_landing_url) ? ' · <a rel="noopener noreferrer" target="_blank" href="' + esc(credit.foreign_landing_url) + '">Source</a>' : "";
+      const remove = p.scan_id ? "" : '<button class="pl-btn pl-btn--ghost pl-btn--sm" data-act="removephoto" data-id="' + esc(p.photo_id) + '" aria-label="Remove photo ' + (i + 1) + '">Remove</button>';
+      return '<figure><a download="' + esc(it.id) + '-' + (i+1) + '"><img data-photo-path="' + esc(path) + '" alt="Photo ' + (i+1) + '"></a><figcaption>' + esc(label) + source + '</figcaption>' + remove + '</figure>';
+    });
+    return '<section class="dsec"><div class="drow"><h3 class="dh">Photos' + (rows.length ? " (" + rows.length + ")" : "") +
+      '</h3><button class="pl-btn pl-btn--sm" data-act="addphotos">Add photos</button><input hidden multiple type="file" accept="image/jpeg,image/png,image/webp,.heic,.heif" id="item-images" data-owner="' + esc(it.id) + '"></div>' +
+      '<p class="muted" role="status" id="photo-progress">' + (tiles.length ? "Select a photo to download it." : "Upload photos here or attach them in Merchant chat. Up to 20 MB each.") + '</p>' +
+      (tiles.length ? '<div class="item-gallery">' + tiles.join("") + '</div>' : "") + '</section>';
+  }
+  async function loadGallery() {
+    for (const img of document.querySelectorAll("[data-photo-path]")) {
+      if (!img.isConnected) return;
+      try {
+        const response = await kit.apiFetch(API + img.dataset.photoPath);
+        if (!response.ok) throw new Error();
+        const blob = await response.blob();
+        if (!img.isConnected) return;
+        const url = URL.createObjectURL(blob);
+        photoUrls.add(url);
+        img.src = url;
+        img.parentElement.href = url;
+        img.parentElement.download += "." + (blob.type === "image/jpeg" ? "jpg" : blob.type.split("/")[1]);
+      } catch (_) { img.alt = "Photo unavailable"; }
+    }
+  }
+  async function addPhotos(input) {
+    const id = input.dataset.owner, files = Array.from(input.files), progress = $("#photo-progress");
+    input.value = "";
+    if (!files.length) return;
+    input.disabled = true;
+    let added = 0, duplicates = 0;
+    const errors = [];
+    for (const [i,file] of files.entries()) {
+      progress.textContent = "Saving photo " + (i+1) + " of " + files.length + "…";
+      try {
+        const {photo} = await uploadFile(itemPhotoPath(id),file);
+        if (photo.duplicate) duplicates++; else added++;
+      } catch(e) { errors.push(file.name + " · " + e.message); }
+    }
+    input.disabled = false;
+    toast(added + " saved" + (duplicates ? " · " + duplicates + " already on item" : "") +
+      (errors.length ? " · " + errors.length + " failed · " + errors[0] : ""), errors.length ? "error" : "info");
+    if (state.drawer?.kind === "item" && state.drawer.id === id) await openItem(id);
+  }
+  async function removePhoto(pid) {
+    const id = state.drawer.id;
+    if (!await confirm("Remove this photo?", "This removes the Inventory copy from this item and future draft downloads.", "Remove")) return;
+    try {
+      await api(itemPhotoPath(id) + "/" + encodeURIComponent(pid),"DELETE");
+      if (state.drawer?.kind === "item" && state.drawer.id === id) await openItem(id);
+    } catch(e) { toast(e.message,"error"); }
+  }
   function itemBody(it, audit, draft = null) {
     const live = (it.listings || []).filter((l) => l.state === "active" || l.state === "needs_end");
     const obs = (it.observations || [])[0];
@@ -629,6 +701,7 @@ PAGE = r"""<!doctype html>
       h += (it.sales || []).map((s) => '<div class="kv"><span class="muted">' + esc(s.sold_on) + "</span><span>" + esc(s.channel) + " · sold " + whole(s.price) + ", net " + whole(s.net) + "</span></div>").join("");
     }
     h += "</div>";
+    h += itemGallery(it);
     h += '<div class="dsec"><h3 class="dh">Price</h3><div class="money bigprice">' + esc(whole(it.target)) + "</div>" +
       (it.target != null ? '<div class="muted">' + esc(whole(it.target_low)) + " – " + esc(whole(it.target_high)) + "</div>" : "") +
       '<p class="basis">' + (it.price_basis ? esc(it.price_basis) : '<span class="muted">No basis recorded.</span>') + "</p>" +
@@ -1485,8 +1558,9 @@ PAGE = r"""<!doctype html>
   const scanOpen = () => !!(state.drawer && state.drawer.kind === "scan");
   const scanPending = (s) => !!s && (s.state === "identifying" || (s.units || []).some((u) => u.state === "identifying") || !!(s.pricing && s.pricing.state === "queued"));
   const confident = (p) => !!p && Number(p.confidence) >= state.threshold;
-  async function upload(scanId, file) {
-    const r = await kit.apiFetch(API + "/scans/" + encodeURIComponent(scanId) + "/photos", { method: "POST", headers: { "Content-Type": file.type || "application/octet-stream" }, body: file });
+  const upload = (scanId, file) => uploadFile("/scans/" + encodeURIComponent(scanId) + "/photos", file);
+  async function uploadFile(path, file) {
+    const r = await kit.apiFetch(API + path, { method: "POST", headers: { "Content-Type": file.type || "application/octet-stream" }, body: file });
     const text = await r.text();
     let data = null; try { data = text ? JSON.parse(text) : null; } catch { data = { raw: text }; }
     if (!r.ok) throw new Error((data && (data.detail || data.error)) || (r.status + " " + r.statusText));
@@ -2374,6 +2448,7 @@ PAGE = r"""<!doctype html>
     snooze: async (id) => { try { await api("/items/" + encodeURIComponent(id) + "/snooze", "POST", { days: 14 }); } catch (e) { return toast(e.message, "error"); } state.agingSel.delete(id); toast("Snoozed for 14 days", "success"); await refresh(); },
     agingall: () => { state.agingAll = !state.agingAll; render(); },
     bundle: () => { const xs = state.aging.filter((a) => state.agingSel.has(a.item_id)); if (xs.length < 2) return; composeToChat(bundleText(xs)); },
+    addphotos: () => $("#item-images").click(), removephoto: removePhoto,
     draft: (id) => requestDraft(id), redraft: (id) => requestDraft(id), dlive: (id) => liveDialog(id), dphotos: (id) => downloadPhotos(id), draftbulk: () => bulkDraft(),
   };
   Object.assign(ACTS, SCAN_ACTS, PA_ACTS, BC_ACTS, SL_ACTS);
@@ -2422,6 +2497,7 @@ PAGE = r"""<!doctype html>
     });
     document.addEventListener("change", (e) => {
       const t = e.target;
+      if (t.id === "item-images") return addPhotos(t);
       if (t.dataset.agesel) { if (t.checked) state.agingSel.add(t.dataset.agesel); else state.agingSel.delete(t.dataset.agesel); return render(); }
       if (t.dataset.sel) { if (t.checked) state.selected.add(t.dataset.sel); else state.selected.delete(t.dataset.sel); return renderResults(); }
       if (t.id === "sel-all") { for (const it of stockItems(state.items, stockFilter())) { if (t.checked) state.selected.add(it.id); else state.selected.delete(it.id); } return renderResults(); }

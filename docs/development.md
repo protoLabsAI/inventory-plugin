@@ -16,6 +16,7 @@ Contributor notes: the file layout, the tests, checking the view by hand, and re
 | `scans.py` | The scan identification and pricing turns |
 | `drafts.py` | The listing-draft turn |
 | `sales.py` | The pasted-sale turn |
+| `photo_sources.py` | Same-chat media access and Openverse stock selection |
 | `photos.py` | Photo intake: sniff, convert HEIC, strip metadata |
 | `labels.py` | Label addresses, the landing pages, the sheets and label stocks |
 | `sheetlinks.py` | Short-lived links to rendered label sheets |

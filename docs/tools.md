@@ -12,6 +12,9 @@ tools below. Prices go in and come out in dollars; the database stores cents.
 |---|---|
 | `inventory_summary` | The P&L per lot: what it cost, what's left to sell at low/target/high, what's been realized (gross and net), and the projected net if the rest sells at target. The start for "how are we doing" |
 | `inventory_list` | Items with their target, status and bin, ordered by game system, lot, then category. Filters: lot, status (comma-separated), category, system, bin (`-` for no bin) and a text search |
+| `inventory_save_photos` | Save all photos in the latest user message or selected media IDs in the same conversation to an existing item |
+| `inventory_find_stock_photo` | Search Openverse for CC0 or Public Domain Mark images by model and variant |
+| `inventory_save_stock_photo` | Download a selected result by ID with its source and license. Used or unknown-condition items keep it for reference only |
 | `inventory_get` | One item in full: its fields, listings, sales and last 20 price observations |
 | `inventory_stale` | What needs attention: listings live longer than `listed_days`, and unsold items whose price evidence is older than `price_days` or missing (`0` uses the Stale price setting) |
 | `inventory_reprice_plan` | The re-price worklist: unsold items with stale or missing evidence, oldest first, capped, each with a suggested eBay search and its current band |
@@ -54,7 +57,7 @@ The plugin starts these turns itself, in a session of their own. See [how-it-wor
 
 | Tool | What it does |
 |---|---|
-| `inventory_draft_item` | See an item and its scan photos for writing its eBay listing |
+| `inventory_draft_item` | See an item and up to three real photos from uploads, chat and scans for writing its eBay listing |
 | `inventory_draft_write` | Save the draft: a title of at most 80 characters and a plain-text description with the condition first. The price always comes from the item's target |
 | `inventory_draft_fail` | Give up on a draft with a reason, such as "no photos and the name doesn't say what is in the box" |
 
