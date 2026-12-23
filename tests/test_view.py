@@ -78,12 +78,13 @@ def test_the_page_follows_the_four_rules():
     assert not re.search(r"--pl-[\w-]+\s*:", style)  # tokens are consumed, never defined
     assert not re.search(r"\bonmessage\b|addEventListener\(\s*[\"']message", PAGE)  # the kit owns the handshake
     assert not re.search(r"(fetch|import)\(\s*[\"']https?://|(src|href)=[\"']https?://", PAGE)  # nothing hardcoded
-    # the public router serves exactly the page, at exactly the manifest path, plus THREE more
+    # the public router serves the static picker and the view at the manifest path, plus three more
     # GETs: the bin- and item-label hops, each taking only an id and reading no data
     # (tests/test_labels.py, tests/test_item_labels.py), and a printed-label sheet by its
     # short-lived token (tests/test_sheet_links.py)
     router = build_view_router({})
     assert [(r.path, set(r.methods)) for r in router.routes] == [
+        ("/photo-picker.html", {"GET"}),
         (VIEW_PATH, {"GET"}),
         ("/b/{bin_id}", {"GET"}),
         ("/i/{item_id}", {"GET"}),

@@ -173,7 +173,7 @@ def test_propose_refuses_a_year_that_puts_the_weekday_wrong(store):
         store.propose_paste(p["id"], [_line("MEK", 50, sold_on="2025-12-23")], confidence=0.9)
     # a year in the future is refused outright
     with pytest.raises(InventoryError, match="in the future"):
-        store.propose_paste(p["id"], [_line("MEK", 50, sold_on="2026-12-23")], confidence=0.9)
+        store.propose_paste(p["id"], [_line("MEK", 50, sold_on="2999-12-23")], confidence=0.9)
     assert store.propose_paste(p["id"], [_line("MEK", 50, sold_on="2024-12-23")], confidence=0.9)["state"] == "proposed"
 
 

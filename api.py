@@ -512,13 +512,9 @@ def build_data_router(store: InventoryStore, cfg: dict, *, emit=lambda topic, da
     async def _scan(scan_id: str) -> dict:
         return {"scan": _get_scan(scan_id)}
 
-    @r.post("/scans/{scan_id}/photos")
-    async def _scan_photo(scan_id: str, request: Request) -> dict:
-        from fastapi.concurrency import run_in_threadpool
-
+    async def _read_photo(request: Request) -> bytes:
         from .photos import MAX_BYTES
 
-        _get_scan(scan_id)
         too_big = f"photos are capped at {MAX_BYTES // (1024 * 1024)} MB"
         declared = request.headers.get("content-length") or ""
         if declared.isdigit() and int(declared) > MAX_BYTES:
@@ -528,6 +524,51 @@ def build_data_router(store: InventoryStore, cfg: dict, *, emit=lambda topic, da
             buf += chunk
             if len(buf) > MAX_BYTES:
                 raise HTTPException(status_code=413, detail=too_big)
+        return bytes(buf)
+
+    @r.post("/items/{item_id}/photos")
+    async def _upload_photo(item_id: str, request: Request):
+        from fastapi.concurrency import run_in_threadpool
+
+        if not store.get_item(item_id):
+            raise HTTPException(status_code=404, detail="Unknown item")
+        data = await _read_photo(request)
+        try:
+            photo = await run_in_threadpool(store.add_item_photo, item_id, data, source="upload", actor=ACTOR)
+        except InventoryError as exc:
+            _raise(exc)
+        if not photo.get("duplicate"):
+            emit("item.changed", {"id": item_id, "action": "photo_added"})
+        return {"photo": photo}
+
+    @r.get("/items/{item_id}/photos/{photo_id}")
+    def _item_photo(item_id: str, photo_id: str):
+        from fastapi.responses import FileResponse
+
+        found = store.item_photo_file(item_id, photo_id)
+        if not found:
+            raise HTTPException(status_code=404, detail="Photo not found")
+        return FileResponse(
+            found[0],
+            media_type=found[1],
+            headers={"Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff"},
+        )
+
+    @r.delete("/items/{item_id}/photos/{photo_id}")
+    def _remove_photo(item_id: str, photo_id: str):
+        try:
+            store.remove_item_photo(item_id, photo_id, actor=ACTOR)
+        except InventoryError as exc:
+            _raise(exc)
+        emit("item.changed", {"id": item_id, "action": "photo_removed"})
+        return {"ok": True}
+
+    @r.post("/scans/{scan_id}/photos")
+    async def _scan_photo(scan_id: str, request: Request) -> dict:
+        from fastapi.concurrency import run_in_threadpool
+
+        _get_scan(scan_id)
+        buf = await _read_photo(request)
         try:  # sniff + sanitize (+ a HEIC conversion) off the event loop
             scan = await run_in_threadpool(store.add_scan_photo, scan_id, bytes(buf), actor=ACTOR, timeout_minutes=tmo)
         except InventoryError as exc:
@@ -757,27 +798,35 @@ def build_data_router(store: InventoryStore, cfg: dict, *, emit=lambda topic, da
         return {"paste": p}
 
     @r.get("/items/{item_id}/photos.zip")
-    async def _draft_photos_zip(item_id: str):
+    def _draft_photos_zip(item_id: str):
         """The item's photos in listing order, for uploading to eBay (cover first)."""
-        import io
+        import re
+        import tempfile
         import zipfile
 
-        from fastapi.responses import Response
+        from fastapi.responses import StreamingResponse
 
         if store.get_item(item_id) is None:
             raise HTTPException(status_code=404, detail=f"no item {item_id!r}")
         files = store.draft_photo_files(item_id)
         if not files:
             raise HTTPException(status_code=404, detail="this item has no photos yet")
-        buf = io.BytesIO()
-        with zipfile.ZipFile(buf, "w", zipfile.ZIP_STORED) as zf:
-            for n, (path, _mime) in enumerate(files, start=1):
-                zf.write(path, arcname=f"{n:02d}-{item_id}{path.suffix}")
-        return Response(
-            buf.getvalue(),
+        safe_id = re.sub(r"[^A-Za-z0-9_.-]", "_", item_id)
+
+        def chunks():
+            with tempfile.SpooledTemporaryFile(max_size=8 * 1024 * 1024) as buf:
+                with zipfile.ZipFile(buf, "w", zipfile.ZIP_STORED) as zf:
+                    for n, (path, _mime) in enumerate(files, start=1):
+                        zf.write(path, arcname=f"{n:02d}-{safe_id}{path.suffix}")
+                buf.seek(0)
+                while chunk := buf.read(256 * 1024):
+                    yield chunk
+
+        return StreamingResponse(
+            chunks(),
             media_type="application/zip",
             headers={
-                "Content-Disposition": f'attachment; filename="{item_id}-photos.zip"',
+                "Content-Disposition": f'attachment; filename="{safe_id}-photos.zip"',
                 "Cache-Control": "private, no-store",
             },
         )

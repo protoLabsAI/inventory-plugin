@@ -11,11 +11,13 @@ Contributor notes: the file layout, the tests, checking the view by hand, and re
 | `store.py` | The SQLite store: schema and migrations, every write in one transaction, the audit trail, money in cents |
 | `tools.py` | The agent tools |
 | `api.py` | The bearer-gated operator API under `/api/plugins/inventory` |
-| `view.py` | The console view (one vanilla-JS page on the kit) and the public routes: `/view`, the label landing pages, sheets |
+| `view.py` | The console view (one vanilla-JS page on the kit) and the public routes: `/view`, the label landing pages, sheets and stock photo picker |
 | `automations.py` | The weekly review job, the re-price plan, and the stale-price and aging settings |
 | `scans.py` | The scan identification and pricing turns |
 | `drafts.py` | The listing-draft turn |
 | `sales.py` | The pasted-sale turn |
+| `photo_sources.py` | Same-chat media access and Openverse stock selection |
+| `photo_picker.py` and `photo-picker.html` | Validate and render single or multiple stock image selections |
 | `photos.py` | Photo intake: sniff, convert HEIC, strip metadata |
 | `labels.py` | Label addresses, the landing pages, the sheets and label stocks |
 | `sheetlinks.py` | Short-lived links to rendered label sheets |
@@ -42,7 +44,7 @@ Tests worth knowing about:
 
 | Test | What it guards |
 |---|---|
-| `tests/test_view.py` | The view's four rules (one fetch shim, every call through `apiFetch`, no `--pl-*` definitions, no outside URLs), the public routes (exactly `/view`, `/b/`, `/i/` and `/sheet/`, all GET), and Copy list byte for byte |
+| `tests/test_view.py` | The view's four rules (one fetch shim, every call through `apiFetch`, no `--pl-*` definitions, no outside URLs), the public routes (exactly `/view`, `/b/`, `/i/`, `/sheet/` and `/photo-picker.html`, all GET), and Copy list byte for byte |
 | `tests/test_docs_reference.py` | These docs: every route, tool and setting is documented, nothing removed is, defaults match, links resolve |
 | `tests/test_tool_eval.py` | The tool-selection benchmark: scoring rules, every expected tool registered and none turn-only, every operator tool in two or more prompts, no operator data, a complete dry run |
 | `tests/test_plugin.py` | The manifest: the version matches `pyproject.toml`, it ships disabled, the skill is found, and runtime dependencies come from the host |

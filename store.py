@@ -17,6 +17,7 @@ connect.
 from __future__ import annotations
 
 import contextlib
+import hashlib
 import json
 import logging
 import math
@@ -133,6 +134,17 @@ CREATE TABLE IF NOT EXISTS bins (
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS item_photos (
+  item_id TEXT NOT NULL,
+  photo_id TEXT PRIMARY KEY,
+  ext TEXT NOT NULL,
+  bytes INTEGER NOT NULL,
+  digest TEXT NOT NULL,
+  source TEXT NOT NULL,
+  credit TEXT NOT NULL,
+  UNIQUE(item_id, digest)
+);
+
 CREATE TABLE IF NOT EXISTS scans (
   id TEXT PRIMARY KEY,
   kind TEXT NOT NULL,
@@ -762,7 +774,7 @@ class InventoryStore:
             con.close()
 
     @contextlib.contextmanager
-    def _tx(self):
+    def _tx(self, *, removed_photos=None):
         """One write transaction: BEGIN IMMEDIATE under the process lock, COMMIT on success,
         ROLLBACK on any exception, always closed."""
         with _WRITE_LOCK:
@@ -771,6 +783,9 @@ class InventoryStore:
                 con.execute("BEGIN IMMEDIATE")
                 yield con
                 con.commit()
+                for path in removed_photos or ():
+                    with contextlib.suppress(OSError):
+                        path.unlink(missing_ok=True)
             except BaseException:
                 con.rollback()
                 raise
@@ -848,14 +863,15 @@ class InventoryStore:
     def delete_lot(self, lot_id: str, *, actor: str = "", cascade: bool = False) -> int:
         """Remove a lot. Refuses while items reference it unless ``cascade`` (which removes them
         too — every removed row is snapshotted into the audit trail)."""
-        with self._tx() as con:
+        removed = []
+        with self._tx(removed_photos=removed) as con:
             n = con.execute("SELECT COUNT(*) FROM items WHERE lot_id=?", (lot_id,)).fetchone()[0]
             if n and not cascade:
                 raise InventoryError(f"lot {lot_id!r} still has {n} item(s); move or delete them first, or cascade")
             if cascade:
                 ids = [r[0] for r in con.execute("SELECT id FROM items WHERE lot_id=?", (lot_id,))]
                 for iid in ids:
-                    self._delete_item_rows(con, iid, actor)
+                    self._delete_item_rows(con, iid, actor, removed)
             row = con.execute("SELECT * FROM lots WHERE id=?", (lot_id,)).fetchone()
             cur = con.execute("DELETE FROM lots WHERE id=?", (lot_id,))
             if cur.rowcount:
@@ -933,6 +949,7 @@ class InventoryStore:
             if row is None:
                 return None
             item = _item_row_to_dict(row)
+            item["photos"] = self._item_photos(con, item_id, include_references=True)
             item["listings"] = [
                 _listing_row_to_dict(r)
                 for r in con.execute("SELECT * FROM listings WHERE item_id=? ORDER BY id", (item_id,))
@@ -1023,8 +1040,7 @@ class InventoryStore:
             rows = con.execute(sql, args).fetchall()
         return [_item_row_to_dict(r) for r in rows]
 
-    @staticmethod
-    def _delete_item_rows(con, item_id: str, actor: str) -> int:
+    def _delete_item_rows(self, con, item_id: str, actor: str, removed) -> int:
         row = con.execute("SELECT * FROM items WHERE id=?", (item_id,)).fetchone()
         if row is None:
             return 0
@@ -1036,6 +1052,11 @@ class InventoryStore:
                 dict(r) for r in con.execute("SELECT * FROM price_observations WHERE item_id=?", (item_id,))
             ],
         }
+        photos = self._direct_photos(con, item_id)
+        if photos:
+            snapshot["photos"] = photos
+            removed.extend(self._photo_path(p["photo_id"], p["ext"]) for p in photos)
+            con.execute("DELETE FROM item_photos WHERE item_id=?", (item_id,))
         con.execute("DELETE FROM items WHERE id=?", (item_id,))
         con.execute("DELETE FROM listings WHERE item_id=?", (item_id,))
         con.execute("DELETE FROM sales WHERE item_id=?", (item_id,))
@@ -1048,8 +1069,9 @@ class InventoryStore:
         return 1
 
     def delete_item(self, item_id: str, *, actor: str = "") -> int:
-        with self._tx() as con:
-            return self._delete_item_rows(con, item_id, actor)
+        removed = []
+        with self._tx(removed_photos=removed) as con:
+            return self._delete_item_rows(con, item_id, actor, removed)
 
     # ── shipping: packed weight, box and packaging (0.15.0) ─────────────────────
     def list_packaging(self) -> list[dict]:
@@ -2723,7 +2745,8 @@ class InventoryStore:
         sealed target with its basis and evidence. Refused once any piece is kept, for sale,
         listed or sold, because then the box is already open."""
         sid = scan_key(scan_id)
-        with self._tx() as con:
+        removed = []
+        with self._tx(removed_photos=removed) as con:
             row = self._scan_row(con, sid)
             if row["kind"] != "box" or row["state"] != "confirmed":
                 raise InventoryError("only a confirmed box scan can be sold sealed")
@@ -2741,7 +2764,7 @@ class InventoryStore:
                 raise InventoryError("this scan's lot is gone")
             system = next((r["system"] for r in pieces if r["system"]), "")
             for r in pieces:
-                self._delete_item_rows(con, r["id"], actor)
+                self._delete_item_rows(con, r["id"], actor, removed)
             base = "SEALED-" + sid[1:]
             iid, k = base, 2
             while con.execute("SELECT 1 FROM items WHERE id=?", (iid,)).fetchone() is not None:
@@ -2878,9 +2901,85 @@ class InventoryStore:
     def _draft_row(self, con, item_id: str):
         return con.execute("SELECT * FROM drafts WHERE item_id=?", (item_id,)).fetchone()
 
+    def _photo_path(self, pid, ext):
+        if not _PHOTO_ID_RE.fullmatch(pid) or ext not in _PHOTO_TYPES:
+            raise InventoryError("invalid item photo")
+        return self.path.parent / "item-photos" / f"{pid}.{ext}"
+
     @staticmethod
-    def _item_photos(con, item_id: str) -> list[dict]:
-        """An item's photos in order: its own piece scan(s) first, then the box it came from."""
+    def _direct_photos(con, item_id):
+        rows = con.execute(
+            "SELECT photo_id, ext, bytes, source, credit FROM item_photos WHERE item_id=? ORDER BY source='stock', rowid",
+            (item_id,),
+        )
+        return [{**dict(r), "credit": _loads(r["credit"], {})} for r in rows]
+
+    def add_item_photo(self, item_id, data, *, source, actor="", credit=None):
+        """Copy a sanitized image into the item store. Retries reuse the existing photo."""
+        from .photos import PhotoError, prepare_photo
+
+        if source not in ("chat", "upload", "stock") or (source == "stock" and not credit):
+            raise InventoryError("invalid photo source")
+        try:
+            clean, ext = prepare_photo(data)
+        except PhotoError as exc:
+            raise InventoryError(str(exc)) from exc
+        digest = hashlib.sha256(clean).hexdigest()
+        pid = uuid.uuid4().hex
+        path = self._photo_path(pid, ext)
+        path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        created = False
+        try:
+            with self._tx() as con:
+                if not con.execute("SELECT 1 FROM items WHERE id=?", (item_id,)).fetchone():
+                    raise InventoryError("unknown inventory item")
+                existing = con.execute(
+                    "SELECT photo_id, source FROM item_photos WHERE item_id=? AND digest=?", (item_id, digest)
+                ).fetchone()
+                if existing:
+                    return {**dict(existing), "duplicate": True}
+                if con.execute("SELECT COUNT(*) FROM item_photos WHERE item_id=?", (item_id,)).fetchone()[0] >= 24:
+                    raise InventoryError("an item holds up to 24 added photos")
+                with path.open("xb") as out:
+                    created = True
+                    out.write(clean)
+                con.execute(
+                    "INSERT INTO item_photos(item_id,photo_id,ext,bytes,digest,source,credit) VALUES(?,?,?,?,?,?,?)",
+                    (item_id, pid, ext, len(clean), digest, source, json.dumps(credit or {})),
+                )
+                info = {"photo_id": pid, "source": source, "bytes": len(clean)}
+                self._audit(con, "item", item_id, "photo_added", actor, info)
+                return info
+        except BaseException:
+            if created:
+                path.unlink(missing_ok=True)
+            raise
+
+    def item_photo_file(self, item_id, photo_id):
+        with self._read() as con:
+            row = con.execute(
+                "SELECT ext FROM item_photos WHERE item_id=? AND photo_id=?", (item_id, photo_id)
+            ).fetchone()
+        if row:
+            path = self._photo_path(photo_id, row["ext"])
+            if path.is_file():
+                return path, _PHOTO_TYPES[row["ext"]]
+        return None
+
+    def remove_item_photo(self, item_id, photo_id, *, actor=""):
+        with self._tx() as con:
+            row = con.execute(
+                "SELECT ext FROM item_photos WHERE item_id=? AND photo_id=?", (item_id, photo_id)
+            ).fetchone()
+            if not row:
+                raise InventoryError("no such photo on this item")
+            con.execute("DELETE FROM item_photos WHERE photo_id=?", (photo_id,))
+            self._audit(con, "item", item_id, "photo_removed", actor, {"photo_id": photo_id})
+        self._photo_path(photo_id, row["ext"]).unlink(missing_ok=True)
+
+    @classmethod
+    def _item_photos(cls, con, item_id: str, *, include_references=False) -> list[dict]:
+        """Added photos, piece scans, box scans, then eligible stock photos."""
         own, box = [], []
         for r in con.execute(
             # instr, not LIKE: an id may hold "_" or "%", which LIKE would read as wildcards.
@@ -2896,7 +2995,30 @@ class InventoryStore:
                 for p in _loads(r["photos"], [])
                 if p.get("ext") in _PHOTO_TYPES and _PHOTO_ID_RE.match(str(p.get("id") or ""))
             )
-        return own + box
+        photos = cls._direct_photos(con, item_id)
+        direct = [p for p in photos if p["source"] != "stock"]
+        stock = [p for p in photos if p["source"] == "stock"]
+        if stock:
+            row = con.execute("SELECT condition FROM items WHERE id=?", (item_id,)).fetchone()
+            eligible = bool(
+                row
+                and row["condition"].strip().casefold()
+                in {
+                    "new",
+                    "nib",
+                    "new in box",
+                    "sealed",
+                    "new sealed",
+                    "factory sealed",
+                    "new with tags",
+                    "new without tags",
+                }
+            )
+            for p in stock:
+                p["reference_only"] = not eligible
+            if not (eligible or include_references):
+                stock = []
+        return direct + own + box + stock
 
     def _draft_dict(self, con, item, row, timeout_minutes: int) -> dict:
         listing = None
@@ -3121,12 +3243,18 @@ class InventoryStore:
             item = con.execute("SELECT * FROM items WHERE id=?", (item_id,)).fetchone()
             return self._draft_dict(con, item, self._draft_row(con, item_id), DRAFT_TIMEOUT_MINUTES)
 
-    def draft_photo_files(self, item_id: str) -> list[tuple[Path, str]]:
+    def draft_photo_files(self, item_id: str, *, include_stock=True) -> list[tuple[Path, str]]:
         with self._read() as con:
             refs = self._item_photos(con, item_id)
         out = []
         for ref in refs:
-            found = self.scan_photo_file(ref["scan_id"], ref["photo_id"])
+            if not include_stock and ref.get("source") == "stock":
+                continue
+            found = (
+                self.scan_photo_file(ref["scan_id"], ref["photo_id"])
+                if "scan_id" in ref
+                else self.item_photo_file(item_id, ref["photo_id"])
+            )
             if found:
                 out.append(found)
         return out

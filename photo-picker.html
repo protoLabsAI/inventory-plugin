@@ -1,0 +1,154 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="referrer" content="no-referrer">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Choose stock photos</title>
+<style>
+* { box-sizing:border-box }
+body { margin:0; color:var(--pl-color-fg,#192623); font:14px/1.4 var(--pl-font-sans,system-ui,sans-serif) }
+main { --accent:var(--pl-color-accent,#087464); --line:var(--pl-color-border,#d5dcda);
+  --muted:var(--pl-color-fg-muted,#50645d); padding:12px; border:1px solid var(--line);
+  border-radius:var(--pl-radius,12px); background:var(--pl-color-bg-raised,#fff) }
+header, footer, .meta { display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap }
+h2 { font:inherit; font-size:15px; font-weight:650; margin:0; overflow-wrap:anywhere }
+p { color:var(--muted); font-size:12px; margin:3px 0 }
+#grid { display:grid; gap:10px; grid-template-columns:repeat(3,minmax(0,1fr)); margin:12px 0 }
+@media (max-width:490px) { #grid { grid-template-columns:repeat(2,minmax(0,1fr)) } }
+#grid:has(article:only-child) { grid-template-columns:minmax(0,280px) }
+button { font:inherit; color:inherit; background:none; border:0; cursor:pointer; padding:0 }
+button:disabled { cursor:default }
+button:focus-visible { outline:3px solid var(--accent); outline-offset:2px }
+.pick { position:relative; width:100%; display:block; overflow:hidden; border:1px solid var(--line);
+  border-radius:9px; text-align:left; background:var(--pl-color-bg,#fff) }
+.pick:hover:enabled, .pick[aria-pressed=true] { border-color:var(--accent); box-shadow:0 0 0 1px var(--accent) }
+.preview { background:#f3f5f5; display:grid; place-items:center; height:clamp(98px,22vw,155px); color:#4b5854; font-size:12px }
+img { display:block; width:100%; height:100%; object-fit:contain; min-height:0 }
+.order { position:absolute; top:7px; right:7px; width:23px; height:23px; display:grid; place-items:center;
+  background:#fff; border:1px solid #98a6a3; border-radius:50%; color:#fff; font-size:12px; font-weight:700 }
+[aria-pressed=true] .order { border-color:white; background:var(--accent); color:var(--pl-color-fg-on-accent,#fff) }
+.title { display:block; padding:7px 8px 0; font-size:13px; font-weight:550; overflow:hidden; white-space:nowrap; text-overflow:ellipsis }
+.size { display:block; font-size:11px; padding:2px 8px 7px; color:var(--muted) }
+.meta { margin:4px 2px 0; color:var(--muted); font-size:12px; gap:4px }
+.meta button,#clear { color:var(--accent); text-decoration:underline; text-underline-offset:2px; padding:3px 0 }
+footer { border-top:1px solid var(--line); padding-top:10px; position:sticky; bottom:0; background:inherit }
+#submit { padding:8px 13px; background:var(--accent); color:var(--pl-color-fg-on-accent,#fff); border-radius:8px; font-size:13px; font-weight:600 }
+#submit:disabled { opacity:.55 }
+#clear { margin-left:auto; margin-right:4px }
+#count { font-size:13px }
+#status:not(:empty) { margin-top:8px }
+</style>
+</head>
+<body>
+<main hidden>
+<header><h2>Choose stock photos</h2><p id="target"></p></header>
+<p id="hint"></p>
+<div id="grid" role="group" aria-label="Stock photos"></div>
+<footer><span id="count" aria-live="polite"></span><button id="clear">Clear</button><button id="submit" disabled>Use photos</button></footer>
+<p role="status" id="status"></p>
+</main>
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+const main = document.querySelector("main");
+const selected = new Set(), buttons = [], links = new Set();
+let nonce, props, nextId = 0, pending = 0, sent = false;
+function post(type, fields) { parent.postMessage({type:"protoComponent:"+type, nonce, ...fields}, "*"); }
+function theme(values) {
+  for (const [key, value] of Object.entries(values || {})) {
+    if (key.startsWith("--pl-") || key === "color-scheme") document.documentElement.style.setProperty(key,value);
+  }
+}
+function paint() {
+  const frozen = !!pending || sent;
+  const ids = Array.from(selected);
+  for (const [i, button] of buttons.entries()) {
+    const rank = ids.indexOf(i);
+    button.setAttribute("aria-pressed",String(rank >= 0));
+    button.querySelector(".order").textContent = rank < 0 ? "" : String(rank+1);
+    button.disabled = frozen;
+  }
+  $("count").textContent = ids.length+" of "+props.limit+" selected";
+  $("clear").hidden = !ids.length || frozen;
+  $("submit").disabled = !ids.length || frozen;
+  const use = ids.length ? "Use " + ids.length + (ids.length === 1 ? " photo" : " photos") : props.limit === 1 ? "Use photo" : "Use photos";
+  $("submit").textContent = sent ? "Sent to chat" : pending ? "Waiting for chat…" : use;
+}
+function toggle(i) {
+  if (pending || sent) return;
+  $("status").textContent = "";
+  if (!selected.delete(i)) {
+    if (props.limit === 1) selected.clear();
+    if (selected.size === props.limit) {
+      $("status").textContent = "Deselect a photo before choosing another.";
+      return;
+    }
+    selected.add(i);
+  }
+  paint();
+}
+function render() {
+  $("target").textContent = props.item_id ? "Item "+props.item_id : "Openverse";
+  $("hint").textContent = (props.limit === 1 ? "Choose one." : "Choose up to "+props.limit+" in the order you want.")+
+    " Check the source and license. Used items keep stock photos for reference only.";
+  props.photos.forEach((photo,i) => {
+    const card = document.createElement("article");
+    card.innerHTML = '<button class="pick" aria-pressed="false"><span class="preview"></span><span class="order" aria-hidden="true"></span><span class="title"></span><span class="size"></span></button><div class="meta"><span></span><button>Source ↗</button></div>';
+    const button = card.querySelector(".pick"), preview = card.querySelector(".preview");
+    const img = new Image();
+    img.alt = "";
+    img.referrerPolicy = "no-referrer";
+    img.onerror = () => { preview.textContent = "Preview unavailable"; };
+    img.src = photo.image;
+    preview.append(img);
+    button.title = photo.title;
+    button.setAttribute("aria-label","Photo "+(i+1)+", "+photo.title);
+    card.querySelector(".title").textContent = photo.title;
+    card.querySelector(".size").textContent = photo.size || "Size unavailable";
+    card.querySelector(".meta span").textContent = photo.license === "cc0" ? "CC0" : "Public domain mark";
+    const source = card.querySelector(".meta button");
+    source.setAttribute("aria-label","Open source for photo "+(i+1));
+    source.onclick = () => {
+      const cid = ++nextId;
+      links.add(cid);
+      post("openLink",{cid,url:photo.source});
+    };
+    button.onclick = () => toggle(i);
+    buttons.push(button);
+    $("grid").append(card);
+  });
+  main.hidden = false;
+  paint();
+  new ResizeObserver(() => post("height",{height:Math.ceil(main.getBoundingClientRect().height)+2})).observe(main);
+}
+$("clear").onclick = () => { selected.clear(); $("status").textContent = ""; paint(); };
+$("submit").onclick = () => {
+  if (!nonce || pending || sent || !selected.size) return;
+  const ids = Array.from(selected, i => props.photos[i].id);
+  const action = props.item_id ? "Save my selected Openverse stock photos to inventory item "+props.item_id+" in this order." :
+    "Save these selected Openverse stock photos. Ask which inventory item to use if the target is unclear.";
+  pending = ++nextId;
+  $("status").textContent = "Confirm in chat if prompted.";
+  paint();
+  post("send",{cid:pending,text:action+" Photo IDs in order: "+ids.join(", ")});
+};
+addEventListener("message",e => {
+  if (e.source !== parent || !e.data) return;
+  const m = e.data;
+  if (m.type === "protoComponent:init" && !nonce && m.nonce) {
+    nonce = m.nonce; props = m.props; theme(m.theme); render();
+  } else if (m.type === "protoComponent:theme" && nonce) theme(m.theme);
+  else if (m.type === "protoComponent:bridgeResult" && nonce) {
+    if (pending && m.cid === pending) {
+      pending = 0; sent = !!m.ok;
+      $("status").textContent = sent ? "Selection sent. Merchant will confirm what was saved." : m.error || "Selection not sent. Try again.";
+      paint();
+    } else if (links.delete(m.cid) && !m.ok) $("status").textContent = m.error || "Could not open source.";
+  }
+});
+const pair = new URLSearchParams(location.hash.slice(1)).get("pair");
+if (parent !== window && pair) post("ready",{pair});
+</script>
+</body>
+</html>

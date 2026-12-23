@@ -50,7 +50,7 @@ def test_committed_prompts_match_the_registered_surface():
     plugin_tools = tools - decoys
     prompts, aliases = evaluation.load_prompts()
 
-    assert 40 <= len(prompts) <= 60
+    assert 40 <= len(prompts) <= 62
     assert len({p["id"] for p in prompts}) == len(prompts)
     # The turn-only set is exactly the plugin's tools for its own turns: all registered.
     assert plugin_tools >= evaluation.TURN_ONLY
