@@ -54,6 +54,12 @@ def register(registry) -> None:
         except Exception:  # noqa: BLE001 — the bus is best-effort
             log.debug("[inventory] emit %s failed", topic, exc_info=True)
 
+    if hasattr(registry, "register_service"):
+        try:
+            registry.register_service("ebay_index", store.ebay_index)
+        except Exception:
+            log.warning("[inventory] seller matching unavailable", exc_info=True)
+
     encode = None
     if getattr(registry, "register_component", None):
         try:

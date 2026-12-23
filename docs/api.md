@@ -21,6 +21,8 @@ Through a fleet hub, prefix the path with `/agents/<agent-id>`.
 
 | Method | Path | What it does |
 |---|---|---|
+| `GET` | `/ebay` | Local seller snapshot and exact stock matches, if eBay Merchant is enabled. Keys ending in `_cents` are USD cents. |
+| `POST` | `/ebay/refresh` | Refresh the read-only snapshot through eBay Merchant. Leaves Inventory rows unchanged. |
 | `GET` | `/summary` | The P&L per lot and in total: cost, remaining at low/target/high, realized gross and net, projected net |
 | `GET` | `/lots` | Every lot |
 | `PUT` | `/lots/{lot_id}` | Create or update a lot. Only the fields sent change |

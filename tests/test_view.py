@@ -258,7 +258,7 @@ def test_the_view_is_organised_around_questions_not_tables():
     from inventory_plugin.view import PAGE
 
     tablist = re.search(r'<div class="pl-tabs" role="tablist".*?</div>', PAGE, re.S).group(0)
-    assert re.findall(r'data-tab="(\w+)"', tablist) == ["next", "stock", "bins", "lots"]
+    assert re.findall(r'data-tab="(\w+)"', tablist) == ["next", "stock", "bins", "lots", "ebay"]
     for gone in (
         "mdLine",
         "mdList",
@@ -449,3 +449,25 @@ def test_the_listing_draft_section_renders_each_state_safely_under_node():
     assert "&lt;b&gt;no photos" in out["failed"] and "Try again" in out["failed"]
     assert out["live"] == ""  # the live listing row above carries the link
     assert out["labels"] == ["no draft yet", "no draft yet", "copied, not live yet", "live on eBay"]
+
+
+def test_ebay_search_matches_and_escaping():
+    result = _run_page("""
+    sellerData = {
+      ok:true, seller:{username:"Shop <unsafe>"}, stale:true, history_from:"2026-04-12", as_of:"2026-05-12",
+      inventory:{available:true,stock_without_match:[{inventory_id:"D",name:"Box",quantity:3}],unmatched_listings:1},
+      listings:[{item_id:"123",title:"<script>",inventory_id:"A",available:2,price_cents:2499,started:"2026-05-01",url:"javascript:alert(1)"},
+        {item_id:"456",title:"Red",sku:"BB",available:1,price_cents:30,started:"2026-05-01"}],
+      sales:[{title:"Sold",unit_cents:352,quantity:2,created:"2026-05-04",comparable:true,order_id:"111"}]
+    };
+    const active = sellerPanel();
+    sellerMode = "unmatched"; sellerQuery = "bb RED"; const unmatched = sellerRows();
+    sellerMode = "sales"; sellerQuery = ""; const sales = sellerRows();
+    sellerMode = "missing"; const missing = sellerRows();
+    console.log(JSON.stringify({active, unmatched, sales, missing}));
+    """)
+    html = result["active"]
+    assert "Older snapshot" in html and "$7.04" in html
+    assert "&lt;script&gt;" in html and 'data-item="A"' in html and "javascript:" not in html
+    assert "Red" in result["unmatched"] and 'data-item="A"' not in result["unmatched"]
+    assert "$3.52" in result["sales"] and "3 in stock" in result["missing"]

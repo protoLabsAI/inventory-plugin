@@ -12,6 +12,12 @@
 
 # Inventory
 
+The **eBay** tab pairs with eBay Merchant 0.7+ on hosts supporting plugin services.
+Use **Sync now** to read the connected account, or enable background sync in eBay settings.
+Search active listings and recent sales, open linked stock and review unmatched items.
+Matching uses exact US listing IDs in eBay links or exact Inventory item IDs as SKUs.
+A missing match can mean a missing link. The tab never changes stock or posts listings.
+
 The back office for a resale business, built as a [protoAgent](https://github.com/protoLabsAI/protoAgent)
 plugin. It tracks what you bought, what each box split into, where every piece is on the shelf, what it's
 worth, where it's listed and what it actually sold for. Your agent works the inventory with you in chat, and

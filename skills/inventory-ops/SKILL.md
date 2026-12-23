@@ -8,6 +8,16 @@ description: How to keep the resale inventory honest — record what was bought,
 The inventory database is the source of truth. Not the chat, not a CSV in the workspace,
 not a note. If a number is not in the inventory, it has not been decided.
 
+## Reconcile eBay
+
+When eBay Merchant is available use `ebay_my_listings` for actual live listings.
+Check scopes unmatched, stock_without_match and local_not_live before advising
+what to list next. Links rely on exact eBay listing IDs or exact Inventory IDs as
+SKUs. Missing links and conflicts need review. Check `ebay_my_sales` for actual
+sale prices and quantities before recording any sale the operator requests.
+Check existing local sales first to avoid duplicates. Surface stale snapshots.
+Never treat remote activity alone as permission to change stock or publish.
+
 ## Item photos
 
 - To save chat attachments, identify the item with `inventory_get` or `inventory_list`. If several items match, ask which one. For a new item, create it first. Call `inventory_save_photos` with its ID. Omit media_ids for all photos attached to this message. For a selection, use the attachment IDs supplied by this chat. Report partial failures and duplicates accurately.
