@@ -63,7 +63,10 @@ def test_chat_saves_only_attachments_from_this_conversation(seeded, monkeypatch,
     assert json.loads(t.invoke(args))["ok"]
     assert json.loads(t.invoke({**args, "media_ids": [mid]}))["saved"][0]["duplicate"]
     assert not json.loads(t.invoke({**args, "media_ids": ["../secret"]}))["ok"]
+    assert not json.loads(t.invoke({**args, "media_ids": [mid] * 25}))["ok"]
     img.unlink()
+    expired = json.loads(t.invoke(args))
+    assert not expired["ok"] and "expired" in expired["error"]
     assert seeded.get_item("A")["photos"][0]["source"] == "chat"
     path = seeded.draft_photo_files("A")[0][0]
     assert path.is_file()
@@ -91,6 +94,9 @@ def test_openverse_rechecks_rights_and_respects_condition(seeded, monkeypatch):
     assert [h["id"] for h in hits] == [photo_id]
     args = {"item_id": "A", "photo_id": photo_id}
     save = tools["inventory_save_stock_photo"]
+    row["mature"] = True
+    assert not json.loads(save.invoke(args))["ok"]
+    row["mature"] = False
     row["license"] = "by-nc"
     assert not json.loads(save.invoke(args))["ok"]
     row["license"] = "cc0"

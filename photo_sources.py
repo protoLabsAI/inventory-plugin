@@ -49,6 +49,8 @@ def chat_images(state, media_ids):
                 else:
                     raise InventoryError("Attachment expired. Please attach it again.")
                 continue
+        except InventoryError:
+            raise
         except (OSError, KeyError, ValueError, AttributeError):
             pass
         raise InventoryError("Photo unavailable in this chat. Attach it here or use Add photos.")

@@ -106,4 +106,4 @@ subscribes: []
 
 capabilities:
   network: ["api.openverse.org", "upload.wikimedia.org", "live.staticflickr.com"]
-  filesystem: scoped   # its own SQLite file, scan photos beside it, + CSVs the operator names
+  filesystem: scoped   # SQLite, scan and item photos, chat attachments and operator-selected CSVs

@@ -63,7 +63,7 @@ def register(registry) -> None:
 
             registry.register_component(KIND, validate, frame=FRAME)
             encode = encode_component
-        except (ImportError, TypeError, ValueError):
+        except Exception:  # noqa: BLE001 — an optional picker must not block the inventory tools
             log.warning("[inventory] inline picker unavailable, using text results", exc_info=True)
 
     try:

@@ -25,6 +25,7 @@ def test_register_contributes_tools_router_skills(registry):
         "inventory_sale_propose",
         "inventory_sale_fail",
     } <= names
+    assert len(names) == len(registry.tools) == 31
     assert {"inventory_save_photos", "inventory_find_stock_photo", "inventory_save_stock_photo"} <= names
     assert {prefix for _, prefix in registry.routers} == {"/api/plugins/inventory", "/plugins/inventory"}
     assert "skills" in registry.skill_dirs
