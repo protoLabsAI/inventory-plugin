@@ -114,3 +114,41 @@ def test_import_and_export_over_http(registry):
     assert r.status_code == 200 and r.json()["created"] == 1
     r = c.get("/api/plugins/inventory/export", params={"kind": "items"})
     assert r.status_code == 200 and r.headers["content-type"].startswith("text/plain") and "Thing" in r.text
+
+
+def test_ebay_is_gated_and_refresh_is_explicit(registry, monkeypatch):
+    import sys
+    from types import SimpleNamespace
+
+    offered = {}
+    registry.register_service = offered.__setitem__
+    c, _ = _client(registry)
+    assert offered["ebay_index"]() == {"items": {}, "links": {}, "active": []}
+    sdk = SimpleNamespace(service=lambda name: None)
+    monkeypatch.setitem(sys.modules, "graph", SimpleNamespace(sdk=sdk))
+    path = "/api/plugins/inventory/ebay"
+    assert c.get(path).json()["ok"] is False
+    assert c.get("/plugins/inventory/ebay").status_code == 404
+    calls = []
+
+    def lookup(name):
+        assert name == "ebay.seller_snapshot"
+        return lambda *, refresh: calls.append(refresh) or {"ok": True}
+
+    sdk.service = lookup
+    assert c.get(path).json()["ok"]
+    assert c.get(path + "/refresh").status_code == 405
+    assert c.post(path + "/refresh").json()["ok"]
+    assert calls == [False, True]
+
+
+def test_ebay_index_requires_real_item_urls_and_ignores_ended_for_active(seeded):
+    s = seeded
+    first = s.add_listing("A", channel="eBay", url="https://www.ebay.com/itm/a-name/123456789123?test=1")
+    s.add_listing("B", channel="EBAY", url="https://m.ebay.com/itm/993456789123")
+    s.add_listing("D", channel="ebay", url="https://ebay.com.fake.example/itm/443456789123")
+    s.end_listing(first["id"], state="ended")
+    result = s.ebay_index()
+    assert result["active"] == ["993456789123"]
+    assert result["links"] == {"123456789123": ["A"], "993456789123": ["B"]}
+    assert result["items"]["C"]["status"] == "sold"

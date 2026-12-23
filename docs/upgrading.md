@@ -4,6 +4,11 @@ Version notes that change behavior, newest first. Installing or updating through
 database migrations for you: every one is additive, and an older database upgrades in place on first
 open. Take a copy of `inventory.db` before a big jump anyway.
 
+## 0.20.0
+
+- **Read-only eBay tab.** Pair with eBay Merchant 0.7+ on a host with plugin services to check active listings, recent sales and stock matches. Use **Sync now** to fetch a snapshot, or enable scheduled reads in eBay settings.
+- Inventory provides the `inventory.ebay_index` service for matching and adds authenticated `GET /ebay` and `POST /ebay/refresh` routes under `/api/plugins/inventory`. No database migration is needed. The seller snapshot lives in eBay plugin storage.
+
 ## 0.19.1
 
 - **Inline stock photo picker.** Selecting one or several results sends a visible request back to Merchant. The chat frame loads previews from Wikimedia Commons or Flickr. Its public HTML contains no item data or credentials. A host without frame support can still return text results.

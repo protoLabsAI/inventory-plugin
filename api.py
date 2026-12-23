@@ -35,6 +35,25 @@ def build_data_router(store: InventoryStore, cfg: dict, *, emit=lambda topic, da
     def _raise(exc: InventoryError):
         raise HTTPException(status_code=400, detail=str(exc))
 
+    def _ebay_snapshot(refresh):
+        try:
+            from graph import sdk
+
+            read = sdk.service("ebay.seller_snapshot")
+            if read:
+                return read(refresh=refresh)
+        except (ImportError, AttributeError):
+            pass
+        return {"ok": False, "error": "Enable eBay Merchant 0.7 or newer to view your seller account."}
+
+    @r.get("/ebay")
+    def _ebay():
+        return _ebay_snapshot(False)
+
+    @r.post("/ebay/refresh")
+    def _refresh_ebay():
+        return _ebay_snapshot(True)
+
     @r.get("/summary")
     async def _summary(lot_id: str = "") -> dict:
         try:

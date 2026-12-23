@@ -758,6 +758,33 @@ class InventoryStore:
         with self._read() as con:
             con.executescript(_POST_MIGRATION)
 
+    def ebay_index(self) -> dict:
+        """Read-only Inventory reference index for exact eBay item ID and SKU matching."""
+        from urllib.parse import urlsplit
+
+        with self._read() as con:
+            con.execute("BEGIN")
+            items = {row["id"]: dict(row) for row in con.execute("SELECT id,name,quantity,status,bin_id FROM items")}
+            links = {}
+            active = set()
+            for row in con.execute("SELECT item_id,url,state FROM listings WHERE lower(trim(channel))='ebay'"):
+                if row["item_id"] not in items:
+                    continue
+                try:
+                    url = urlsplit(row["url"])
+                    if url.hostname not in {"ebay.com", "www.ebay.com", "m.ebay.com"}:
+                        continue
+                except ValueError:
+                    continue
+                match = re.fullmatch(r"/itm/(?:[^/]+/)?([0-9]{9,15})/?", url.path)
+                if not match:
+                    continue
+                key = match[1]
+                links.setdefault(key, []).append(row["item_id"])
+                if row["state"] in {"active", "needs_end"}:
+                    active.add(key)
+        return {"items": items, "links": links, "active": sorted(active)}
+
     def _connect(self) -> sqlite3.Connection:
         con = sqlite3.connect(self.path, timeout=10, isolation_level=None)  # autocommit; we BEGIN explicitly
         con.row_factory = sqlite3.Row

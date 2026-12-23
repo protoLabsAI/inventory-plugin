@@ -20,6 +20,14 @@ the Inventory view in the console lets you do it by hand, on a desktop or on you
 It was built for tabletop games (sealed boxes broken into units and sold on eBay), but anything you buy in
 lots and sell piece by piece fits.
 
+## Check eBay listings and sales
+
+The **eBay** tab pairs with eBay Merchant 0.7+ on hosts supporting plugin services.
+Use **Sync now** to read the connected account, or enable background sync in eBay settings.
+Search active listings and recent sales, open linked stock and review unmatched items.
+Matching uses exact US listing IDs in eBay links or exact Inventory item IDs as SKUs.
+A missing match can mean a missing link. The tab never changes stock or posts listings.
+
 ## Add photos
 
 Open an item and select **Add photos**. Select one or more JPEG, PNG or still WebP files. On a Mac, HEIC files convert to JPEG. Each item holds up to 24 direct photos of up to 20 MB each. Select an image to download it. **Remove** deletes the Inventory copy.

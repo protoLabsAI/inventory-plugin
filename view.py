@@ -37,7 +37,10 @@ PAGE = r"""<!doctype html>
      wheel to the outer page (two scrollbars in the console). */
   html,body{height:100%;overflow:hidden}
   .view{display:flex;flex-direction:column;height:100vh;height:100dvh}
-  .view-tabs{padding:0 var(--pl-space-4)}
+  .view-tabs{padding:0 var(--pl-space-4);overflow-x:auto}
+  .seller-stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(9rem,1fr));gap:var(--pl-space-3);padding:var(--pl-space-3);border:var(--pl-border-width) solid var(--pl-color-border);border-radius:var(--pl-space-2)}
+  .seller-stats strong{font-size:var(--pl-font-size-lg);font-variant-numeric:tabular-nums}
+  #seller-rows .irow-main{overflow-wrap:anywhere}
   /* position:relative keeps the kit's absolutely positioned checkbox inputs and .sr-only labels inside
      this scroller; without it they sat against the page and stretched it to the list's full height. */
   .main{flex:1;overflow:auto;padding:var(--pl-space-3) var(--pl-space-4) var(--pl-space-8);position:relative;overscroll-behavior:contain}
@@ -199,6 +202,7 @@ PAGE = r"""<!doctype html>
     <button class="pl-tab" role="tab" data-tab="stock">Stock</button>
     <button class="pl-tab" role="tab" data-tab="bins">Bins</button>
     <button class="pl-tab" role="tab" data-tab="lots">Lots</button>
+    <button class="pl-tab" role="tab" data-tab="ebay">eBay</button>
   </div></div>
   <div id="err" class="pl-callout pl-callout--error" role="alert" hidden></div>
   <main class="main" id="main" role="tabpanel"></main>
@@ -824,6 +828,79 @@ PAGE = r"""<!doctype html>
   }
 
   // ── render ───────────────────────────────────────────────────────────────────
+  // The seller view reads a private local snapshot. Only the Sync button contacts eBay.
+  let sellerMode = "active", sellerQuery = "", sellerRequest = 0, sellerData = null, sellerSyncing = false;
+  function sellerRows() {
+    const data = sellerData, inv = data.inventory;
+    const active = data.listings;
+    const modes = {
+      active: ["Active", active],
+      unmatched: ["Unmatched", active.filter(r => !r.inventory_id)],
+      sales: ["Sales", [...data.sales].sort((a,b) => b.created.localeCompare(a.created))],
+      missing: ["Stock to check", inv.stock_without_match || []],
+    };
+    const [, rows] = modes[sellerMode];
+    const words = sellerQuery.trim().toLowerCase().split(/\s+/);
+    const hits = rows.filter(r => words.every(w => [r.name,r.title,r.sku,r.item_id,r.inventory_id,r.order_id,...(r.variant_skus || [])].some(v => v && String(v).toLowerCase().includes(w))));
+    const content = hits.map(r => {
+      const id = r.inventory_id, sale = sellerMode === "sales", stock = sellerMode === "missing";
+      const label = stock ? [id, r.status, r.bin_id] : [r.item_id, r.sku, id || (r.conflict ? "Check match" : "No stock match")];
+      if (sale) label.push(new Date(r.created).toLocaleDateString(), r.comparable ? (r.shipped ? "Shipped" : "Paid") : "Check payment or return");
+      if (!sale && !stock) {
+        label.push("Listed " + new Date(r.started).toLocaleDateString());
+        if (r.last_paid_sale) label.push("Last sale " + new Date(r.last_paid_sale).toLocaleDateString());
+        if (r.stock_status && !["listed","available"].includes(r.stock_status)) label.push("Inventory " + r.stock_status);
+      }
+      const amount = sale ? fmt(r.unit_cents/100) : stock ? "" : fmt(r.price_cents/100);
+      const qty = sale ? r.quantity + " ordered" : stock ? r.quantity + " in stock" : r.available + " available";
+      const body = '<span class="irow-main"><span class="irow-name">' + esc(r.title || r.name) + '</span><span class="irow-sub">' +
+        esc(label.filter(Boolean).join(" · ")) + '</span></span><span class="money">' + esc(amount) + '<span class="sub">' + esc(qty) + '</span></span>';
+      const line = id ? '<button class="irow" data-item="' + esc(id) + '">' + body + '</button>' : '<div class="irow static">' + body + '</div>';
+      const link = !stock && !sale && /^\d+$/.test(r.item_id) ? '<a class="pl-btn pl-btn--sm" target="_blank" rel="noopener noreferrer" href="' + esc('https://www.ebay.com/itm/' + r.item_id) + '">View</a>' : '';
+      return '<li>' + line + link + '</li>';
+    }).join("");
+    return '<ul class="list">' + (content || '<li class="irow static muted">No matching rows</li>') + '</ul>';
+  }
+  function sellerPanel() {
+    const d = sellerData;
+    const button = '<button class="pl-btn pl-btn--sm" data-act="sellerSync"' + (sellerSyncing ? " disabled" : "") + '>' + (sellerSyncing ? "Syncing…" : "Sync now") + '</button>';
+    if (!d) return '<p class="muted" role="status">Loading eBay…</p>';
+    if (!d.ok) return '<div class="toolbar"><span class="grow">' + esc(d.error) + '</span>' + button + '</div>';
+    const inv = d.inventory, lines = d.sales.filter(r => r.comparable);
+    const stats = [
+      ["Active listings", d.listings.length],
+      ["Paid orders", new Set(lines.map(r => r.order_id)).size],
+      ["Item sales", fmt(lines.reduce((n,r) => n+r.unit_cents*r.quantity,0)/100)],
+    ];
+    if (d.earnings) stats.push(["Net activity",fmt(d.earnings.net_activity_usd)]);
+    if (!inv.available && !["active","sales"].includes(sellerMode)) sellerMode = "active";
+    const tabs = [["active","Active"],["sales","Sales"]];
+    if (inv.available) tabs.push(["unmatched","Unmatched (" + inv.unmatched_listings + ")"],["missing","Stock to check (" + inv.stock_without_match.length + ")"]);
+    const info = {active:"Current asking prices. Select a matched row to open its Inventory item.", sales:"Per-unit sale prices. Check flagged orders before using them as price evidence.",unmatched:"Live listings without a unique Inventory match. Check for existing stock before adding an item.", missing:"Available or listed stock without a confirmed eBay ID or SKU match. Some items may already be listed."};
+    return '<section class="sec"><div class="toolbar"><div class="grow"><h2 class="sec-title">eBay · ' + esc(d.seller.username) + '</h2><span class="irow-sub">' +
+      (d.stale ? 'Older snapshot · ' : 'Synced ') + esc(new Date(d.as_of).toLocaleString()) + '</span></div>' + button + '</div>' +
+      (d.refresh_error ? '<p class="neg">' + esc(d.refresh_error) + '</p>' : '') +
+      '<div class="seller-stats">' + stats.map(([k,v]) => '<div><span class="irow-sub">' + esc(k) + '</span><strong>' + esc(v) + '</strong></div>').join("") + '</div>' +
+      '<p class="irow-sub">Sales since ' + esc(new Date(d.history_from).toLocaleString()) + ' · USD. Item sales exclude flagged orders. Net activity includes held funds and excludes stock costs.</p>' +
+      '<div class="toolbar">' + tabs.map(([k,v]) => '<button class="pl-btn pl-btn--sm' + (sellerMode === k ? ' pl-btn--primary' : '') + '" aria-pressed="' + (sellerMode === k) + '" data-act="sellerMode" data-id="' + k + '">' + esc(v) + '</button>').join("") +
+      '<input type="search" class="pl-input grow" id="seller-search" aria-label="Search eBay" placeholder="Title, SKU or ID" value="' + esc(sellerQuery) + '"></div>' +
+      '<p class="muted">' + info[sellerMode] + '</p><div id="seller-rows">' + sellerRows() + '</div></section>';
+  }
+  async function loadSeller(refresh = false) {
+    if (sellerSyncing) return;
+    const request = ++sellerRequest;
+    sellerSyncing = refresh;
+    if (refresh) render();
+    try {
+      const d = await api(refresh ? "/ebay/refresh" : "/ebay",refresh ? "POST" : "GET");
+      if (request === sellerRequest) sellerData = d;
+    } catch (e) {
+      if (request === sellerRequest) sellerData = {ok:false,error:e.message};
+    } finally {
+      if (request === sellerRequest) { sellerSyncing = false; if (state.tab === "ebay") render(); }
+    }
+  }
+
   function render() {
     if (state.f.lot && !state.lots.some((l) => l.id === state.f.lot)) state.f.lot = "";  // the lot is gone
     if (state.f.bin && state.f.bin !== "-" && !binById(state.f.bin)) state.f.bin = "";  // the bin is gone
@@ -841,9 +918,10 @@ PAGE = r"""<!doctype html>
     if (state.tab === "next") main.innerHTML = renderNext();
     else if (state.tab === "stock") { main.innerHTML = renderStock(); renderResults(); }
     else if (state.tab === "bins") main.innerHTML = renderBins();
+    else if (state.tab === "ebay") main.innerHTML = sellerPanel();
     else main.innerHTML = renderLots();
   }
-  function go(tab) { state.tab = tab; render(); $("#main").scrollTop = 0; }
+  function go(tab) { state.tab = tab; render(); if (tab === "ebay") loadSeller(); $("#main").scrollTop = 0; }
   const qtyTag = (i) => (i.quantity > 1 ? ' <span class="muted">×' + esc(i.quantity) + "</span>" : "");
   const itemButton = (i, subline) => '<button class="irow" data-item="' + esc(i.id) + '"><span class="irow-main"><span class="irow-name">' + esc(i.name) + qtyTag(i) + '</span><span class="irow-sub">' + esc(subline) + "</span></span>" + (isStale(i) ? staleBadge : "") + '<span class="money">' + esc(whole(i.target)) + "</span></button>";
   function sec(title, n, rows, see, extra = "") {
@@ -2419,6 +2497,8 @@ PAGE = r"""<!doctype html>
   // ── wiring ───────────────────────────────────────────────────────────────────
   const MENU = [["Record a sale", () => pasteDialog("")], ["Add item by hand", () => itemDialog(null)], ["New lot", () => lotDialog(null)], ["New bins", () => newBinsDialog()], ["Print bin labels", () => labelsDialog()], ["Packaging", () => packagingDialog()], ["Import CSV", importDialog], ["Export CSV", exportCsv], ["History", openHistory]];
   const ACTS = {
+    sellerSync: () => loadSeller(true),
+    sellerMode: (mode) => { sellerMode = mode; sellerQuery = ""; render(); },
     close: closeDrawer,
     shipping: (id) => shippingDialog(id), "pk-new": () => pkEditDialog(""), "pk-edit": (id) => pkEditDialog(id), "pk-del": (id) => pkDelete(id),
     price: (id) => priceDialog(id), sold: (id) => soldDialog(id), list: (id) => listingDialog(id),
@@ -2494,6 +2574,9 @@ PAGE = r"""<!doctype html>
       if (d.menu) { setPop("#more-menu", "#more", false); return MENU[+d.menu][1](); }
       if (d.act === "dcopy") return copyDraft(t);
       if (d.act) return ACTS[d.act](d.id);
+    });
+    document.addEventListener("input", (e) => {
+      if (e.target.id === "seller-search") { sellerQuery = e.target.value; $("#seller-rows").innerHTML = sellerRows(); }
     });
     document.addEventListener("change", (e) => {
       const t = e.target;
