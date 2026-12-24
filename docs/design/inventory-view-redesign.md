@@ -10,7 +10,7 @@
 > shipping data, Check a bin and thermal labels (0.15.0), and in-app Scan label (0.16.0). How the
 > view works today is in [usage.md](../usage.md); this page is kept as the design record.
 
-Plugin `inventory` 0.4.2, shown as a merchantAgent rail view. Requested by Josh, 2026-11-02.
+Plugin `inventory` 0.4.2, shown as a rail view. Requested by the maintainer, 2026-11-02.
 Status: **approved 2026-11-02.** This repo is public, so dollar figures from the real inventory are redacted to `$NN`, and the interactive preview (built on real data) is not committed.
 
 Inputs: `inbox/inventory-glowup/` (BRIEF.md, plugin-README.md, `view-0.4.2-live.py`, `real-items.json`
@@ -49,9 +49,9 @@ Severity: **P0** breaks a real task or the DS contract. **P1** adds heavy cognit
 ### P0
 
 1. **The view is built around tables, not questions.** The tabs are Items, Lots, Sales and Activity, one per
-   SQLite table (all four desktop screenshots). None of them answers what Josh actually asks: *what do I
+   SQLite table (all four desktop screenshots). None of them answers what the maintainer actually asks: *what do I
    have to sell, where is it, what's next to list, did this box pay off?* This is the "every capability
-   shown equally" failure he rejected on 10-30.
+   shown equally" failure they rejected on 10-30.
 2. **It doesn't fit the real panel width.** The Items table has 11 columns (select, ID, Item, System, Qty,
    Status, Low, Target, High, Basis, actions), and every cell is `white-space:nowrap`. The action cell
    alone holds 5 buttons. At about 495px, and at 390px (iphone-390-items), the table scrolls sideways and
@@ -86,9 +86,9 @@ Severity: **P0** breaks a real task or the DS contract. **P1** adds heavy cognit
    + Item all sit in the header (all screenshots). Import and Export are rare. "+ Item" by hand is the
    path the scan flow replaces. Publish is described in the README but has no clear place.
 8. **ID is the second column.** Ids are up to 29 chars, mix three naming schemes (`BB2-007`,
-   `WC-PF-IDOL`, `helsmiths-hashut-army-box-2026-09-13`) and mean nothing to Josh in a scan. They take
+   `WC-PF-IDOL`, `helsmiths-hashut-army-box-2026-09-13`) and mean nothing to the maintainer in a scan. They take
    width that Target needs.
-9. **Low / Target / High take three columns** for a band he decides once and rarely reads again. Basis is
+9. **Low / Target / High take three columns** for a band they decide once and rarely read again. Basis is
    cut to 28ch, so it shows the start of a sentence ("eBay sold comps THIN. I filtered them by hand to 5
    standalon…") without enough to judge it.
 10. **Editing has no visible affordance.** Name, category, condition, system and qty are edited by
@@ -115,7 +115,7 @@ Severity: **P0** breaks a real task or the DS contract. **P1** adds heavy cognit
     The Copy list **format** must not change (brief). Condition is fixed as data: suggest `NoS` when the
     condition is entered. Never rewrite it on copy.
 16. **Dead code.** `mdLine`, `mdList` and the markdown-bullet format are leftovers that contradict the
-    format Josh hand-edited. Remove them so nobody revives them.
+    format the maintainer hand-edited. Remove them so nobody revives them.
 
 ### Keep (things that already work)
 
@@ -133,7 +133,7 @@ Severity: **P0** breaks a real task or the DS contract. **P1** adds heavy cognit
 ### Organizing idea
 
 The view is organized around **where a piece is in its life**: in a box, binned, listed, sold, packed. It is
-**not** organized around which table the piece is stored in. Each tab answers one question Josh asks:
+**not** organized around which table the piece is stored in. Each tab answers one question the maintainer asks:
 
 | Tab | The question it answers | Replaces |
 |---|---|---|
@@ -176,7 +176,7 @@ section is empty, Next shows one `pl-empty`: "Nothing waiting. Scan a box to sta
 button beside it.
 
 "Ask for a re-price" and any other step that needs the agent goes through `protoagent:chat:compose`. It
-**drafts** the request in chat, and Josh sends it. The view never sends to the agent silently.
+**drafts** the request in chat, and the maintainer sends it. The view never sends to the agent silently.
 
 ### Stock
 
@@ -185,7 +185,7 @@ button beside it.
   seven-value status select goes away.
 - Search, plus **one** filter button that opens a `pl-popover` for System, Lot and Bin. Each active filter
   appears as a removable `pl-chip`. This replaces the three always-visible selects.
-- The list is grouped by **system**, the same grouping Copy list uses, so what Josh sees is what he
+- The list is grouped by **system**, the same grouping Copy list uses, so what the maintainer sees is what they
   copies.
 - Multi-select and **Copy list** work exactly as they do today (§6).
 
@@ -196,7 +196,7 @@ Covered in §4.
 ### Lots
 
 The P&L lives here and only here. It's a list of lots, and tapping one opens its detail, which shows the
-four numbers Josh reads (§6).
+four numbers the maintainer reads (§6).
 
 ### Item detail: one surface, used everywhere
 
@@ -218,7 +218,7 @@ minimum for this view).
 ### Capture mechanism (no viewfinder)
 
 The flow captures with `<input type="file" accept="image/*" capture="environment">`, styled as a
-`pl-btn--primary` through its `<label>`. iOS opens the native camera, Josh takes the photo, and the image
+`pl-btn--primary` through its `<label>`. iOS opens the native camera, the maintainer takes the photo, and the image
 comes back as a File. Uploads go through `apiFetch` to the existing raw-body photo route
 (`items/{id}/photos`, which handles HEIC and strips metadata) or to a new scan route (below). There is no
 live preview, no barcode overlay and no `getUserMedia`. A viewfinder would need `camera` added to
@@ -255,11 +255,11 @@ deep-link change ships, the iPhone Camera app opens labels directly.
 3. **Where from?** Optional, with recent sources offered as suggestions.
 
 Primary: **Identify**. It creates the lot right away with a provisional name ("Box scanned 11-02 14:20"),
-so nothing is lost if he walks away, and moves on to S3. **He never waits on S2.**
+so nothing is lost if they walk away, and moves on to S3. **They never wait on S2.**
 
 **S3. Box identification.** Pending, then proposed.
 - *Pending:* a `pl-skel-lines` placeholder for the name, the text "Identifying… usually under a minute",
-  and the photo. **He can keep going.** "Break it down" is already available, so he can take unit photos
+  and the photo. **They can keep going.** "Break it down" is already available, so they can take unit photos
   while the box is still identifying.
 - *Proposed, high confidence:* the name ("Warcry: Pyre and Flood") as a heading, the system as a `pl-tag`,
   and one muted line explaining the confidence ("Matched box art and title"). Primary: **Looks right**.
@@ -273,11 +273,11 @@ so nothing is lost if he walks away, and moves on to S3. **He never waits on S2.
 A wrong guess costs **one tap** (an alternative) or **one field** (typing). The correction is stored on
 the scan, so the agent can learn from what it got wrong.
 
-**S4. Break it down: keep this, sell that.** This is the core screen, and it reproduces Josh's own sentence
+**S4. Break it down: keep this, sell that.** This is the core screen, and it reproduces the maintainer's own sentence
 ("keeping pyregheists, selling terrain and ydrilian half. bought for 101").
 - The lot header on one line: name · $NN cost.
 - A list of **units**. If the agent knows the box contents, it pre-fills them as `proposed` rows. Otherwise
-  each unit starts empty, and Josh adds them with **+ Photo of a piece** (capture, then a new row in
+  each unit starts empty, and the maintainer adds them with **+ Photo of a piece** (capture, then a new row in
   `identifying`).
 - Each row shows the thumbnail, the name (or a skeleton while identifying), and a **two-option
   `pl-segmented` control: Keep | Sell**, where Sell is the default. That is the whole decision per unit.
@@ -297,10 +297,10 @@ Flood).
 
 **S6. Label them** (0.11.0, label first; this replaced "Bin them"). The screen lists the Sell pieces and
 offers **Print N labels** (Avery 5160 item stickers, opened in the operator's browser), **Skip labels**, and
-**Back to prices**. Finishing leaves every piece unbinned: Keep → `kept`, Sell → `planned`. Josh's rule: a
+**Back to prices**. Finishing leaves every piece unbinned: Keep → `kept`, Sell → `planned`. The maintainer's rule: a
 piece gets its label first, and the label is how it meets its bin. Binning happens later in **Put away** (§4).
 
-He can leave any screen. The lot and its scans persist in their current state, and the unfinished work
+They can leave any screen. The lot and its scans persist in their current state, and the unfinished work
 shows up on **Next ▸ Needs a look** or **To split**, ready to resume from the same screen.
 
 ---
@@ -333,16 +333,16 @@ bin. An unreadable photo says so, with a type-an-id field. Only these two paths 
 
 The label encodes a URL. The iPhone Camera app reads it and Safari opens it, already paired to the hub:
 
-`https://<hub>/agents/merchantAgent-6604/<console route that opens the inventory view>?bin=B07`
+`https://<hub>/agents/<agent-id>/<console route that opens the inventory view>?bin=B07`
 
 Two real constraints:
 
 1. **The URL must open the console, not the bare plugin page.** The bare page
-   (`/agents/merchantAgent-6604/plugins/inventory/view`) gets its bearer only through the console's
+   (`/agents/<agent-id>/plugins/inventory/view`) gets its bearer only through the console's
    `protoagent:init` handshake, so opened on its own every gated call 401s. **Verified 2026-11-02:** no
    console route opens a rail view by URL, and `PluginView.tsx` builds the iframe `src` from the view path
    alone, so no query string gets through. **A small core change will add this.** Labels encode the
-   plugin's own stable redirect, `/agents/merchantAgent-6604/plugins/inventory/b/B07`. Until the core
+   plugin's own stable redirect, `/agents/<agent-id>/plugins/inventory/b/B07`. Until the core
    change lands, the redirect points at the inventory view with no bin. After it lands, the redirect
    forwards to the new console route with `bin=B07`. The printed URL never changes.
 2. Once params are forwarded, the view reads `bin` from its own `location.search` on boot and opens
@@ -375,7 +375,7 @@ Two real constraints:
   large type (`--pl-font-size-display`, mono) and the label text. Black on white whatever the console
   theme, because it's paper. **`window.print()` doesn't work in the frame**, because the sandbox has no
   `allow-modals` (verified 2026-11-02). The frame does allow `allow-popups` and
-  `allow-popups-to-escape-sandbox`, so **Open label sheet** opens the sheet in a new tab, and he prints
+  `allow-popups-to-escape-sandbox`, so **Open label sheet** opens the sheet in a new tab, and they print
   from there (⌘P, or Safari's share sheet ▸ Print). The new tab is a plugin page that has to work without
   the handshake. So the view first fetches a short-lived signed URL for the sheet through `apiFetch`, and
   opens that. The sheet is the one place that uses fixed print colours, through `@media print`.
@@ -407,7 +407,7 @@ Two real constraints:
 
 `draft → copied → live → ended | sold`.
 
-- `copied` is set when Josh taps a copy button, so Next can show "copied but not confirmed live" a day
+- `copied` is set when the maintainer taps a copy button, so Next can show "copied but not confirmed live" a day
   later.
 - `live` needs the eBay item URL. That's the one thing that turns a draft into a recorded listing, and
   it's what moves the item to `listed`.
@@ -419,11 +419,11 @@ Two real constraints:
    **Copy price** · **Copy description**. Each copies to the clipboard (`clipboard-write` is allowed in
    the frame) and shows "Copied" on the button for 2s. There's no toast stack in the thumb zone.
 2. **Download photos**: fetches the item's photos (already stripped of metadata) through `apiFetch` and
-   offers them as a download. On iOS, Safari's download gives him Files ▸ Save to Photos, which the eBay
+   offers them as a download. On iOS, Safari's download gives them Files ▸ Save to Photos, which the eBay
    app can pick from. If the frame blocks the download, it falls back to a signed URL opened in a new tab
    (`allow-popups`, as with the label sheet). Long-press saving is unproven inside the iframe, so the
    design doesn't rely on it.
-3. He lists it on eBay himself.
+3. They list it on eBay themselves.
 4. Back in the view: **I listed it**, then paste the eBay URL (a single input, with a paste hint) and
    **Save**. The listing becomes `live` and the item `listed`.
 
@@ -486,7 +486,7 @@ Bulk **status** changes are deliberately not offered.
 - **Lot rows:** name, date (or a muted "no date"), items as "4 · 2 sold", and **projected net** in mono.
   A negative projected net uses `--pl-color-status-error` text plus a "−" sign, so it doesn't rely on
   colour alone (WCAG 1.4.1).
-- **Lot detail** (drawer). A `pl-stats` block with **exactly the four numbers Josh reads**:
+- **Lot detail** (drawer). A `pl-stats` block with **exactly the four numbers the maintainer reads**:
   1. Lot cost
   2. Remaining at target (low–high as a sub-line)
   3. Realized net
@@ -530,7 +530,7 @@ Answers checked against core origin/main on 2026-11-02 (`inbox/inventory-glowup/
 | 1 | Can a plugin start a one-off agent turn? | **Resolved: yes.** `sdk.run_in_session(session_id, prompt, job_id=…)` fires about 1s later. Photos go in through a tool returning `multimodal_tool_result`. The cron fallback is dropped (§3, §5). |
 | 2 | Does a console route open a rail view by URL and forward `?bin=`? | **Resolved: no**, so a small core change will add it. Labels encode `/plugins/inventory/b/<id>`. The no-core fallback is Bins ▸ Scan a label (§4). |
 | 3 | Do `window.print()` and long-press saving work in the frame? | **Resolved: print doesn't** (no `allow-modals`). The label sheet opens in the operator's browser by a short-lived link (0.10.1): a new tab on the web, the system browser from the desktop app. Long-press is unproven, so **Download photos** replaces it (§4, §5). |
-| 5 | Normalize condition to `NoS`? | **Resolved:** a suggestion at entry only. Josh decides on existing rows. |
+| 5 | Normalize condition to `NoS`? | **Resolved:** a suggestion at entry only. The maintainer decides on existing rows. |
 | 6 | Where do the thresholds live? | **Resolved:** the stale-price and identification-confidence thresholds go in Settings. |
 
 ### Suggested build order (one concern per PR)
@@ -539,7 +539,7 @@ Answers checked against core origin/main on 2026-11-02 (`inbox/inventory-glowup/
    cleanup, Copy list byte-identical test.
 2. Bins model, Bins tab, move, pick list, Scan a label (photo fallback).
 3. Label sheet (new-tab page) and the `/b/<id>` redirect. The core deep-link change is a separate
-   protoAgent PR, briefed to protoEngineer.
+   protoAgent PR, briefed to a coding agent.
 4. Scan flow S1–S6 (`run_in_session` + `multimodal_tool_result`).
 5. Listing drafts and listing state.
 
