@@ -4,6 +4,10 @@ Version notes that change behavior, newest first. Installing or updating through
 database migrations for you: every one is additive, and an older database upgrades in place on first
 open. Take a copy of `inventory.db` before a big jump anyway.
 
+## 0.20.1
+
+- The `inventory.item_photo` service lets other installed plugins retrieve a selected, sanitized chat or uploaded photo by item and photo ID. It excludes stock images and checks file integrity. No database migration is needed.
+
 ## 0.20.0
 
 - **Read-only eBay tab.** Pair with eBay Merchant 0.7+ on a host with plugin services to check active listings, recent sales and stock matches. Use **Sync now** to fetch a snapshot, or enable scheduled reads in eBay settings.
