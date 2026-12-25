@@ -34,7 +34,7 @@ Open an item and select **Add photos**. Select one or more JPEG, PNG or still We
 
 In a regular Merchant chat, attach pictures and say “Save these photos to item BB-014.” The agent saves a separate copy with personal metadata stripped. For stock photos, ask “Find a stock photo of the white Nintendo Switch OLED.” In the inline gallery, check the variant and license using **Source**, then select photos in order and choose **Use photos**. The selection goes back to Merchant as a visible chat request. Ask for one photo to choose a single image, or set a limit such as “Let me pick up to three.” Search covers Openverse CC0 and Public Domain Mark results on Wikimedia Commons and Flickr.
 
-Real photos come first in listing downloads. Stock images only join them for clearly new items. [eBay requires actual photos for used items](https://www.ebay.com/help/selling/listings/adding-pictures-listing?id=4148). Upload the downloaded files to Seller Hub when reviewing a draft.
+Real photos come first in listing downloads. Stock images only join them for clearly new items. [eBay requires actual photos for used items](https://www.ebay.com/help/selling/listings/adding-pictures-listing?id=4148). Ask Merchant to upload selected actual photos with the eBay plugin, or download files to add manually. The in-process inventory.item_photo service returns sanitized bytes and MIME type for a specific item ID and direct chat or upload photo ID. Stock and scan photos are excluded.
 
 ## What you get
 

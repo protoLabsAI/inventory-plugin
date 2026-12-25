@@ -2982,6 +2982,28 @@ class InventoryStore:
                 path.unlink(missing_ok=True)
             raise
 
+    def item_photo(self, item_id: str, photo_id: str) -> tuple[bytes, str] | None:
+        """Return (sanitized bytes, MIME) for one direct chat/upload attachment on this item.
+
+        In-process plugin service. No paths or public URLs. Missing, mismatched, changed and
+        stock images return None. Callers must have permission before sharing the image.
+        """
+        with self._read() as con:
+            row = con.execute(
+                "SELECT ext, bytes, digest FROM item_photos WHERE item_id=? AND photo_id=? AND source IN ('chat','upload')",
+                (item_id, photo_id),
+            ).fetchone()
+        if not row:
+            return None
+        try:
+            with self._photo_path(photo_id, row["ext"]).open("rb") as stream:
+                data = stream.read(row["bytes"] + 1)
+        except OSError:
+            return None
+        if len(data) != row["bytes"] or hashlib.sha256(data).hexdigest() != row["digest"]:
+            return None
+        return data, _PHOTO_TYPES[row["ext"]]
+
     def item_photo_file(self, item_id, photo_id):
         with self._read() as con:
             row = con.execute(

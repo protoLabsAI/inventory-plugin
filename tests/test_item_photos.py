@@ -108,3 +108,20 @@ def test_openverse_rechecks_rights_and_respects_condition(seeded, monkeypatch):
     assert not seeded.draft_photo_files("A", include_stock=False)
     seeded.upsert_item({"id": "A", "condition": "Used"})
     assert not seeded.draft_photo_files("A")
+
+
+def test_item_photo_service_shares_only_the_selected_sanitized_attachment(registry):
+    services = {}
+    registry.register_service = services.__setitem__
+    _client(registry)
+    photo = services["item_photo"]
+    store = InventoryStore(registry.config["db_path"])
+    for item in ("A", "B"):
+        store.upsert_item(dict(id=item, name=item))
+    pid = store.add_item_photo("A", jpeg(), source="chat")["photo_id"]
+    stock = store.add_item_photo("B", jpeg(), source="stock", credit={"license": "CC0"})["photo_id"]
+    data, mime = photo("A", pid)
+    assert mime == "image/jpeg" and photos.exif_ifd0_tags(data) == [0x112]
+    assert photo("B", pid) is None and photo("B", stock) is None
+    store.remove_item_photo("A", pid)
+    assert photo("A", pid) is None
