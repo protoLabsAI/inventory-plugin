@@ -57,6 +57,7 @@ def register(registry) -> None:
     if hasattr(registry, "register_service"):
         try:
             registry.register_service("ebay_index", store.ebay_index)
+            registry.register_service("item_photo", store.item_photo)
         except Exception:
             log.warning("[inventory] seller matching unavailable", exc_info=True)
 
